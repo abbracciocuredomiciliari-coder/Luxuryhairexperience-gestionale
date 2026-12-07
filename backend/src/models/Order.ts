@@ -17,6 +17,7 @@ const orderSchema = new mongoose.Schema({
     descrizione: { type: String, required: true },
     quantita: { type: Number, required: true },
     prezzoCent: { type: Number, required: true },
+    prezzoAcquistoCent: { type: Number, default: 0 },   // costo al momento dell'ordine
   }],
   totaleCent: { type: Number, required: true },
   stato: { type: String, enum: ['inserito', 'preparazione', 'consegnato', 'annullato'], default: 'inserito' },

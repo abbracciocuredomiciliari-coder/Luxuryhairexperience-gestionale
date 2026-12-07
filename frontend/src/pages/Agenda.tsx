@@ -70,6 +70,11 @@ export default function Agenda() {
   const setStato = async (a: any, stato: string) => {
     try { await api.patch(`/appointments/${a._id}/stato`, { stato }); setSel(null); carica(); } catch { /* noop */ }
   };
+  const elimina = async (a: any) => {
+    if (!confirm(`Eliminare definitivamente l'appuntamento di ${a.client?.firstName || 'questo cliente'} del ${new Date(a.data).toLocaleDateString('it-IT')}?`)) return;
+    try { await api.delete(`/appointments/${a._id}`); setSel(null); carica(); }
+    catch (e: any) { setErr(e?.response?.data?.message || 'Errore eliminazione'); }
+  };
   const sposta = (n: number) => {
     if (vista === 'giorno') { const d = new Date(giorno + 'T12:00:00'); d.setDate(d.getDate() + n); setGiorno(dstr(d)); }
     else { const d = new Date(weekStart); d.setDate(d.getDate() + n * 7); setWeekStart(d); }
@@ -220,6 +225,8 @@ export default function Agenda() {
               <button className="btn alt sm" onClick={() => setStato(sel, 'no_show')}>No show</button>
               <button className="btn danger sm" onClick={() => setStato(sel, 'annullato')}>Annulla</button>
             </>}
+            {(sel.stato === 'annullato' || sel.stato === 'no_show') &&
+              <button className="btn danger sm" onClick={() => elimina(sel)}>elimina</button>}
           </div>
         </div>
       )}

@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import Product from '../models/Product';
+import Order from '../models/Order';
 import { requireAuth } from '../middleware/auth';
 
 const router = Router();
@@ -10,20 +11,59 @@ router.get('/', async (req, res) => {
   res.json(await Product.find(solo).sort({ categoria: 1, nome: 1 }));
 });
 
+// GET /api/products/barcode/:code — ricerca per scansione lettore
+// (codice principale o uno degli alias, es. EAN dell'etichetta fornitore)
+router.get('/barcode/:code', async (req, res) => {
+  const code = req.params.code.trim();
+  const p = await Product.findOne({ $or: [{ codiceBarra: code }, { barcodes: code }] });
+  if (!p) return res.status(404).json({ message: 'Codice non associato a nessun articolo' });
+  res.json(p);
+});
+
+// POST /api/products/:id/barcode — associa un codice alternativo all'articolo
+router.post('/:id/barcode', async (req, res) => {
+  const code = String(req.body?.code || '').trim();
+  if (!code) return res.status(400).json({ message: 'Codice obbligatorio' });
+  const altro = await Product.findOne({ $or: [{ codiceBarra: code }, { barcodes: code }], _id: { $ne: req.params.id } });
+  if (altro) return res.status(409).json({ message: `Codice già assegnato a "${altro.nome}"` });
+  const p = await Product.findByIdAndUpdate(req.params.id, { $addToSet: { barcodes: code } }, { new: true });
+  if (!p) return res.status(404).json({ message: 'Articolo non trovato' });
+  res.json(p);
+});
+
+// DELETE /api/products/:id/barcode/:code — rimuove un codice alternativo
+router.delete('/:id/barcode/:code', async (req, res) => {
+  const p = await Product.findByIdAndUpdate(req.params.id, { $pull: { barcodes: req.params.code } }, { new: true });
+  if (!p) return res.status(404).json({ message: 'Articolo non trovato' });
+  res.json(p);
+});
+
 router.post('/', async (req, res) => {
-  const { nome, categoria, descrizione, prezzoCent, giacenza, giacenzaMinima, vendibileOnline, immagine, note } = req.body || {};
+  const { nome, categoria, descrizione, prezzoCent, prezzoAcquistoCent, giacenza, giacenzaMinima, vendibileOnline, immagine, note } = req.body || {};
   if (!nome) return res.status(400).json({ message: 'Nome obbligatorio' });
+  const codiceBarra = String(req.body.codiceBarra || '').trim();
+  if (codiceBarra && await Product.findOne({ $or: [{ codiceBarra }, { barcodes: codiceBarra }] })) {
+    return res.status(409).json({ message: 'Codice a barre già assegnato a un altro articolo' });
+  }
   if (immagine?.dati && Buffer.from(immagine.dati, 'base64').length > 300 * 1024) {
     return res.status(400).json({ message: 'Immagine troppo grande (max 300 KB)' });
   }
-  const p = await Product.create({ nome, categoria, descrizione, prezzoCent, giacenza, giacenzaMinima, vendibileOnline, immagine, note });
+  const p = await Product.create({ nome, categoria, descrizione, codiceBarra: codiceBarra || undefined, prezzoCent, prezzoAcquistoCent, giacenza, giacenzaMinima, vendibileOnline, immagine, note });
   res.status(201).json(p);
 });
 
 router.put('/:id', async (req, res) => {
-  const allowed = ['nome', 'categoria', 'descrizione', 'prezzoCent', 'giacenzaMinima', 'attivo', 'vendibileOnline', 'note'];
+  const allowed = ['nome', 'categoria', 'descrizione', 'prezzoCent', 'prezzoAcquistoCent', 'giacenzaMinima', 'attivo', 'vendibileOnline', 'note'];
   const update: any = {};
   allowed.forEach(k => { if (req.body[k] !== undefined) update[k] = req.body[k]; });
+  if (req.body.codiceBarra !== undefined) {
+    const cb = String(req.body.codiceBarra || '').trim();
+    if (cb && await Product.findOne({ $or: [{ codiceBarra: cb }, { barcodes: cb }], _id: { $ne: req.params.id } })) {
+      return res.status(409).json({ message: 'Codice a barre già assegnato a un altro articolo' });
+    }
+    if (cb) update.codiceBarra = cb;
+    else update.$unset = { codiceBarra: 1 };
+  }
   if (req.body.immagine !== undefined) {
     if (req.body.immagine?.dati && Buffer.from(req.body.immagine.dati, 'base64').length > 300 * 1024) {
       return res.status(400).json({ message: 'Immagine troppo grande (max 300 KB)' });
@@ -48,6 +88,8 @@ router.post('/:id/rettifica', async (req, res) => {
 });
 
 router.delete('/:id', async (req, res) => {
+  const n = await Order.countDocuments({ 'righe.product': req.params.id });
+  if (n) return res.status(400).json({ message: `Impossibile eliminare: presente in ${n} ordini. Disattivalo.` });
   await Product.findByIdAndDelete(req.params.id);
   res.json({ message: 'Eliminato' });
 });

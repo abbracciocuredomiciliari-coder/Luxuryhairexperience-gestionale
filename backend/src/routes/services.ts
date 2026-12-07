@@ -6,12 +6,12 @@ const router = Router();
 
 // GET /api/services — pubblico (il sito prenotazioni mostra il listino attivo)
 router.get('/', async (_req, res) => {
-  res.json(await Service.find({ attivo: true }).sort({ ordine: 1, nome: 1 }));
+  res.json(await Service.find({ attivo: true, interno: { $ne: true } }).sort({ ordine: 1, nome: 1 }));
 });
 
-// GET /api/services/all — tutti, inclusi disattivati (staff)
+// GET /api/services/all — tutti, inclusi disattivati (staff; esclusi i servizi di sistema)
 router.get('/all', requireAuth, async (_req, res) => {
-  res.json(await Service.find().sort({ ordine: 1, nome: 1 }));
+  res.json(await Service.find({ interno: { $ne: true } }).sort({ ordine: 1, nome: 1 }));
 });
 
 router.post('/', requireAuth, async (req, res) => {

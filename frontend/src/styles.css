@@ -403,6 +403,7 @@ a.servizio-card:hover { border-color: var(--forest); }
   .appt { font-size: 9px; padding: 2px 4px; }
   .cal-ocol { flex-basis: 140px; }
   .formgrid, .twocol, .grid2, .vendita-grid { grid-template-columns: 1fr; }
+  .field input, .field select, .field textarea { font-size: 16px; }
   .navsez { display: none; }
 }
 
@@ -526,3 +527,56 @@ body.listening .chat-mini-avatar{box-shadow:0 0 0 5px rgba(213,186,125,.27);anim
 .small-dialog .primary{background:#26382f;color:#f5ecda;border:0;border-radius:4px;padding:11px 18px;font-size:12px;cursor:pointer;margin-top:8px}
 .lux-photo-cta{display:block;width:100%;text-align:left;margin-bottom:8px;border:1.5px solid #c9a24b!important;border-radius:8px;padding:10px 12px;background:#fbf6e8!important;font-size:12px;cursor:pointer;color:#5a4a1e!important;font-weight:700}
 .lux-photo-cta:hover{background:#f5ecd4!important}
+
+/* ── Notifiche sito (popup ordini/prenotazioni) ── */
+.notif-badge {
+  position: fixed; bottom: 18px; right: 18px; z-index: 90;
+  background: var(--forest); color: #f5ecda; border: 0; border-radius: 999px;
+  padding: 11px 18px; font-size: 12px; font-weight: 650; cursor: pointer;
+  box-shadow: 0 4px 14px rgba(23, 76, 60, .35);
+}
+.notif-overlay {
+  position: fixed; inset: 0; z-index: 95; background: rgba(20, 32, 26, .45);
+  display: flex; align-items: center; justify-content: center; padding: 20px;
+}
+.notif-box {
+  background: white; border: 1px solid var(--line); border-radius: 14px;
+  width: 100%; max-width: 480px; max-height: 80vh; overflow: auto; padding: 24px;
+  box-shadow: 0 12px 40px rgba(20, 32, 26, .3);
+}
+.notif-box h3 { font-size: 16px; font-weight: 650; color: var(--forest); margin-bottom: 4px; }
+.notif-list { margin-top: 14px; display: flex; flex-direction: column; gap: 10px; }
+.notif-item {
+  border: 1px solid var(--line); border-left: 4px solid var(--green);
+  border-radius: 9px; padding: 12px 14px;
+}
+.notif-item.ordine { border-left-color: #b8862e; }
+.notif-item strong { font-size: 13px; color: var(--ink); }
+.notif-item .small { margin-top: 3px; }
+
+/* Pulsante prenotazione libera sulla pagina Prenota */
+.btn.prenota-generico {
+  font-size: 15px;
+  padding: 15px 38px;
+  border-radius: 30px;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+}
+
+/* Boutique: modifica articolo in finestra popup (no scorrimento pagina) */
+.bmodal-box {
+  width: 100%; max-width: 780px; max-height: 86vh; overflow: auto;
+  background: white; border-radius: 14px; padding: 22px 24px;
+  box-shadow: 0 16px 50px rgba(20, 32, 26, .35);
+}
+
+/* Riga trovata dalla scansione: evidenziazione temporanea */
+.tbl tr.hl td { background: #fdf3d7; transition: background .8s; }
+
+/* LUX: pulsante nascondi sulla mascotte + pillola di riapertura */
+#luxMascot[hidden]{display:none!important}
+#luxHide{position:absolute;top:6px;right:8px;z-index:5;width:24px;height:24px;border-radius:50%;border:1px solid rgba(255,255,255,.55);background:rgba(38,56,47,.62);color:#fff;font-size:14px;line-height:1;cursor:pointer;pointer-events:auto;padding:0}
+#luxHide:hover{background:rgba(38,56,47,.9)}
+.lux-reopen{position:fixed;right:10px;bottom:10px;z-index:44;padding:7px 13px;border-radius:999px;border:1px solid #d8ceb4;background:rgba(253,251,246,.92);color:#8a7b54;font:600 11px Arial,sans-serif;cursor:pointer;box-shadow:0 4px 12px rgba(20,32,26,.15)}
+.lux-reopen:hover{background:#fff}
+@media(max-width:640px){#luxHide{top:2px;right:2px;width:20px;height:20px;font-size:12px}}

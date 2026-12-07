@@ -10,12 +10,16 @@ const rigaSchema = new mongoose.Schema({
   reparto: { type: String, default: 'altro' },
   quantita: { type: Number, required: true, default: 1 },
   prezzoCent: { type: Number, required: true, default: 0 },
+  scontoPerc: { type: Number, default: 0 },           // sconto % applicato sulla riga
+  prezzoAcquistoCent: { type: Number, default: 0 },   // costo al momento della vendita
 }, { _id: false });
 
 const saleSchema = new mongoose.Schema({
   numero: { type: Number, required: true },          // progressivo interno
   righe: { type: [rigaSchema], required: true },
   totaleCent: { type: Number, required: true },
+  ivaCent: { type: Number, default: 0 },             // quota IVA 22% scorporata dal totale
+  utileCent: { type: Number, default: 0 },           // margine articoli: (vendita−acquisto)×q
   metodo: { type: String, default: 'contanti' },     // contanti | pos | mypos | bonifico
   client: { type: mongoose.Schema.Types.ObjectId, ref: 'Client' },
   cashMovement: { type: mongoose.Schema.Types.ObjectId, ref: 'CashMovement' },

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useParams, Link } from 'react-router-dom';
+import { useParams, Link, useNavigate } from 'react-router-dom';
 import api from '../api';
 
 const fmtData = (d: string) => new Date(d).toLocaleString('it-IT', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
@@ -13,9 +13,11 @@ const TAG: Record<string, { t: string; c: string }> = {
 
 export default function CartellaCliente() {
   const { id } = useParams();
+  const nav = useNavigate();
   const [data, setData] = useState<{ client: any; appuntamenti: any[] } | null>(null);
   const [edit, setEdit] = useState<any>(null);
   const [link, setLink] = useState('');
+  const [err, setErr] = useState('');
 
   const carica = () => api.get(`/clients/${id}`).then(r => { setData(r.data); setEdit(r.data.client); }).catch(() => {});
   useEffect(() => { carica(); }, [id]);
@@ -30,6 +32,13 @@ export default function CartellaCliente() {
     setLink(res.data.link);
   };
 
+  const elimina = async () => {
+    if (!confirm(`Eliminare definitivamente la cartella di ${c.firstName} ${c.lastName}?`)) return;
+    setErr('');
+    try { await api.delete(`/clients/${id}`); nav('/gestionale/clienti'); }
+    catch (e: any) { setErr(e?.response?.data?.message || 'Errore eliminazione'); }
+  };
+
   if (!data || !edit) return <div className="empty"><b>Caricamento…</b></div>;
   const c = data.client;
 
@@ -40,8 +49,12 @@ export default function CartellaCliente() {
           <h2 style={{ border: 'none', padding: 0, margin: 0 }}>{c.firstName} {c.lastName}</h2>
           <span className="small">{c.email} {c.phone && `· ${c.phone}`} · cliente dal {new Date(c.createdAt).toLocaleDateString('it-IT')}</span>
         </div>
-        <Link to="/gestionale/clienti"><button className="btn alt sm">← Tutti i clienti</button></Link>
+        <div className="row">
+          <Link to="/gestionale/clienti"><button className="btn alt sm">← Tutti i clienti</button></Link>
+          <button className="btn danger sm" onClick={elimina}>elimina</button>
+        </div>
       </div>
+      {err && <div className="err mb">{err}</div>}
 
       <div className="twocol">
         <div className="mPanel">

@@ -17,8 +17,10 @@ import Operatori from './pages/Operatori';
 import PrenotaPage from './pages/PrenotaPage';
 import CartellaPubblica from './pages/CartellaPubblica';
 import Shop from './pages/Shop';
+import MediaSito from './pages/MediaSito';
 import Home from './pages/Home';
 import LuxAssistant from './components/LuxAssistant';
+import NotifichePopup from './components/NotifichePopup';
 
 const NAV: { sez?: string; to?: string; label?: string; icon?: string; soloAdmin?: boolean }[] = [
   { sez: 'Salone' },
@@ -32,6 +34,8 @@ const NAV: { sez?: string; to?: string; label?: string; icon?: string; soloAdmin
   { to: '/gestionale/vendite', label: 'Vendite', icon: '◍' },
   { to: '/gestionale/boutique', label: 'Boutique', icon: '✿' },
   { to: '/gestionale/ordini', label: 'Ordini', icon: '☰' },
+  { sez: 'Sito web' },
+  { to: '/gestionale/media', label: 'Media sito', icon: '❏', soloAdmin: true },
   { sez: 'Amministrazione' },
   { to: '/gestionale/fornitori', label: 'Fornitori', icon: '⬡' },
   { to: '/gestionale/commercialista', label: 'Commercialista', icon: '◬', soloAdmin: true },
@@ -84,6 +88,7 @@ function Shell({ children }: { children: React.ReactNode }) {
         {children}
       </main>
       <LuxAssistant />
+      <NotifichePopup />
     </div>
   );
 }
@@ -117,6 +122,7 @@ export default function App() {
       <Route path="/gestionale/vendite" element={<Shell><Vendite /></Shell>} />
       <Route path="/gestionale/boutique" element={<Shell><Boutique /></Shell>} />
       <Route path="/gestionale/ordini" element={<Shell><Ordini /></Shell>} />
+      <Route path="/gestionale/media" element={<Shell><MediaSito /></Shell>} />
       <Route path="/gestionale/fornitori" element={<Shell><Fornitori /></Shell>} />
       <Route path="/gestionale/commercialista" element={<Shell><Commercialista /></Shell>} />
       <Route path="/gestionale/operatori" element={<Shell><Operatori /></Shell>} />

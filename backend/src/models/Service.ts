@@ -9,6 +9,7 @@ const serviceSchema = new mongoose.Schema({
   prezzo: { type: Number, required: true, default: 0 },
   descrizione: { type: String, default: '' },
   attivo: { type: Boolean, default: true },
+  interno: { type: Boolean, default: false },      // servizi di sistema (es. Prenotazione libera): mai in listino
   ordine: { type: Number, default: 0 },
   createdAt: { type: Date, default: Date.now },
 });

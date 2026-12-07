@@ -13,8 +13,17 @@ export default function Vendite() {
   const [metodo, setMetodo] = useState('contanti');
   const [nota, setNota] = useState('');
   const [err, setErr] = useState('');
+  const [utile, setUtile] = useState<any | null>(null);
+  const [showUtile, setShowUtile] = useState(false);
+  const [scan, setScan] = useState('');
+  const [scanMsg, setScanMsg] = useState('');
+  const [scontrino, setScontrino] = useState(true);   // manda lo scontrino fiscale alla RT
+  const [msg, setMsg] = useState('');                  // conferma operazioni (scontrino in coda ecc.)
 
-  const carica = () => api.get('/sales').then(r => setVendite(r.data || []));
+  const carica = () => {
+    api.get('/sales').then(r => setVendite(r.data || []));
+    api.get('/sales/utile').then(r => setUtile(r.data)).catch(() => {});
+  };
   useEffect(() => {
     carica();
     api.get('/products', { params: { attivi: '1' } }).then(r => setProdotti(r.data || []));
@@ -25,14 +34,45 @@ export default function Vendite() {
     const desc = item.nome;
     const prezzoCent = tipo === 'prodotto' ? item.prezzoCent : Math.round(item.prezzo * 100);
     const reparto = tipo === 'prodotto' ? 'abbigliamento' : item.reparto;
-    setRighe([...righe, { tipo, rifId: item._id, descrizione: desc, reparto, quantita: 1, prezzoCent }]);
+    setRighe([...righe, { tipo, rifId: item._id, descrizione: desc, reparto, quantita: 1, prezzoCent, prezzoListino: prezzoCent, scontoPerc: 0, prezzoAcquistoCent: tipo === 'prodotto' ? (item.prezzoAcquistoCent || 0) : 0 }]);
   };
+
+  // Lettore barcode: aggiunge l'articolo alla vendita e mostra il prezzo
+  const scansione = async () => {
+    const code = scan.trim();
+    if (!code) return;
+    setScanMsg('');
+    try {
+      const { data: p } = await api.get(`/products/barcode/${code}`);
+      setForm(true);
+      // stesso articolo già in vendita → +1 quantità invece di riga doppia
+      const i = righe.findIndex(r => r.rifId === p._id);
+      if (i >= 0) setRighe(righe.map((x, j) => j === i ? { ...x, quantita: x.quantita + 1 } : x));
+      else aggiungi('prodotto', p);
+      setScanMsg(`${p.nome} — ${euro(p.prezzoCent)} · disp. ${p.giacenza}`);
+      setScan('');
+    } catch { setScanMsg(`Codice ${code} non trovato in boutique`); }
+  };
+
+  // Sconto % sulla riga: ricalcola il prezzo dal listino
+  const setSconto = (i: number, perc: number) => {
+    const p = Math.min(90, Math.max(0, perc));
+    setRighe(righe.map((x, j) => j === i ? { ...x, scontoPerc: p, prezzoCent: Math.round(x.prezzoListino * (100 - p) / 100) } : x));
+  };
+
   const totale = righe.reduce((s, r) => s + r.prezzoCent * r.quantita, 0);
+  const ivaTotale = totale - Math.round(totale / 1.22);
 
   const conferma = async () => {
     setErr('');
     try {
-      await api.post('/sales', { righe, metodo, note: nota });
+      const { data: v } = await api.post('/sales', { righe, metodo, note: nota });
+      if (scontrino && v?._id) {
+        try {
+          await api.post('/printer/enqueue', { saleId: v._id });
+          setMsg(`Vendita n. ${v.numero} — scontrino fiscale in coda alla RT 🧾`);
+        } catch { setMsg(`Vendita n. ${v.numero} registrata — scontrino NON accodato: verifica il ponte stampante`); }
+      }
       setRighe([]); setNota(''); setForm(false); carica();
     } catch (e: any) { setErr(e?.response?.data?.message || 'Errore vendita'); }
   };
@@ -55,14 +95,45 @@ export default function Vendite() {
     <div className="fade-in">
       <div className="row between mb">
         <h3>Vendite e promemoria interni</h3>
-        <button className="btn" onClick={() => setForm(v => !v)}>＋ Nuova vendita</button>
+        <div className="row">
+          {utile && <button className="btn alt sm" onClick={() => setShowUtile(v => !v)}>Utile articoli: {euro(utile.utileCent)}</button>}
+          <button className="btn" onClick={() => setForm(v => !v)}>＋ Nuova vendita</button>
+        </div>
       </div>
       <p className="muted small">I promemoria sono documenti interni <b>NON FISCALI</b>: il documento fiscale va emesso sul registratore telematico e il riferimento va annotato sulla vendita.</p>
       {err && <div className="err mb">{err}</div>}
+      {msg && <div className="mb" style={{ background: '#eef7e9', border: '1px solid #bcd9a8', borderRadius: 8, padding: '10px 14px' }}>{msg}</div>}
+
+      {showUtile && utile && (
+        <div className="mPanel">
+          <h3>Utile articoli (vendite + ordini sito)</h3>
+          <p className="muted small">Margine = prezzo vendita − prezzo acquisto, calcolato sulle quantità vendute. Servizi esclusi (nessun costo registrato).</p>
+          <table className="tbl">
+            <thead><tr><th>Articolo</th><th className="r">Qtà venduta</th><th className="r">Ricavo</th><th className="r">Utile</th></tr></thead>
+            <tbody>
+              {utile.articoli.map((a: any) => (
+                <tr key={a.descrizione}>
+                  <td>{a.descrizione}</td><td className="r">{a.quantita}</td>
+                  <td className="r">{euro(a.ricavoCent)}</td><td className="r"><b>{euro(a.utileCent)}</b></td>
+                </tr>
+              ))}
+              <tr><td><b>Totale</b></td><td className="r">{utile.articoli.reduce((s: number, a: any) => s + a.quantita, 0)}</td>
+                <td className="r"><b>{euro(utile.ricavoCent)}</b></td><td className="r"><b>{euro(utile.utileCent)}</b></td></tr>
+            </tbody>
+          </table>
+        </div>
+      )}
 
       {form && (
         <div className="mPanel">
           <h3>Nuova vendita</h3>
+          <div className="row mb wrap" style={{ gap: 10 }}>
+            <input placeholder="🔫 Scansiona barcode (o digita + Invio)" value={scan}
+              onChange={e => setScan(e.target.value)} onKeyDown={e => e.key === 'Enter' && scansione()}
+              autoFocus style={{ flex: 1, minWidth: 240 }} />
+            <button className="btn alt sm" onClick={scansione} disabled={!scan.trim()}>Aggiungi</button>
+            {scanMsg && <span className="muted small">{scanMsg}</span>}
+          </div>
           <div className="vendita-grid">
             <div>
               <h4>Prodotti boutique</h4>
@@ -88,12 +159,15 @@ export default function Vendite() {
           {righe.length > 0 && (
             <>
               <table className="tbl mt">
-                <thead><tr><th>Voce</th><th>Reparto</th><th className="r">Qtà</th><th className="r">Prezzo</th><th className="r">Totale</th><th /></tr></thead>
+                <thead><tr><th>Voce</th><th>Reparto</th><th className="r">Qtà</th><th className="r">Sc. %</th><th className="r">Prezzo</th><th className="r">Totale</th><th /></tr></thead>
                 <tbody>{righe.map((r, i) => (
                   <tr key={i}><td>{r.descrizione}</td><td>{r.reparto}</td>
                     <td className="r"><input type="number" min={1} style={{ width: 60, textAlign: 'right' }} value={r.quantita}
                       onChange={e => { const q = Math.max(1, Number(e.target.value)); setRighe(righe.map((x, j) => j === i ? { ...x, quantita: q } : x)); }} /></td>
-                    <td className="r">{euro(r.prezzoCent)}</td><td className="r">{euro(r.prezzoCent * r.quantita)}</td>
+                    <td className="r"><input type="number" min={0} max={90} style={{ width: 56, textAlign: 'right' }} value={r.scontoPerc || ''} placeholder="0"
+                      onChange={e => setSconto(i, Number(e.target.value) || 0)} /></td>
+                    <td className="r">{r.scontoPerc > 0 ? <><s className="muted">{euro(r.prezzoListino)}</s> {euro(r.prezzoCent)}</> : euro(r.prezzoCent)}</td>
+                    <td className="r">{euro(r.prezzoCent * r.quantita)}</td>
                     <td><button className="linkbtn" onClick={() => setRighe(righe.filter((_, j) => j !== i))}>✕</button></td>
                   </tr>
                 ))}</tbody>
@@ -103,7 +177,9 @@ export default function Vendite() {
                   <select value={metodo} onChange={e => setMetodo(e.target.value)}>{METODI.map(m => <option key={m}>{m}</option>)}</select>
                   <input placeholder="Nota" value={nota} onChange={e => setNota(e.target.value)} />
                 </div>
-                <div className="row"><b>Totale {euro(totale)}</b>
+                <div className="row"><span className="muted small">di cui IVA {euro(ivaTotale)}</span>
+                  <label className="checkrow"><input type="checkbox" checked={scontrino} onChange={e => setScontrino(e.target.checked)} /> 🧾 Scontrino fiscale RT</label>
+                  <b>Totale {euro(totale)}</b>
                   <button className="btn" onClick={conferma}>Incassa e registra</button></div>
               </div>
             </>
@@ -112,7 +188,7 @@ export default function Vendite() {
       )}
 
       <table className="tbl">
-        <thead><tr><th>N.</th><th>Data</th><th>Voci</th><th>Metodo</th><th>Rif. fiscale</th><th className="r">Totale</th><th /></tr></thead>
+        <thead><tr><th>N.</th><th>Data</th><th>Voci</th><th>Metodo</th><th>Rif. fiscale</th><th className="r">Totale</th><th className="r">Utile</th><th /></tr></thead>
         <tbody>
           {vendite.map(v => (
             <tr key={v._id} className={v.stornata ? 'stornata' : ''}>
@@ -124,10 +200,11 @@ export default function Vendite() {
                 : v.rifFiscale?.numero ? <span className="tag">RT {v.rifFiscale.numero}</span>
                 : <button className="linkbtn" onClick={() => rifFiscale(v)}>annota RT</button>}</td>
               <td className="r">{euro(v.totaleCent)}</td>
+              <td className="r">{v.utileCent ? euro(v.utileCent) : '—'}</td>
               <td>{!v.stornata && <button className="linkbtn neg" onClick={() => storna(v)}>storno</button>}</td>
             </tr>
           ))}
-          {!vendite.length && <tr><td colSpan={7} className="muted">Nessuna vendita registrata.</td></tr>}
+          {!vendite.length && <tr><td colSpan={8} className="muted">Nessuna vendita registrata.</td></tr>}
         </tbody>
       </table>
     </div>

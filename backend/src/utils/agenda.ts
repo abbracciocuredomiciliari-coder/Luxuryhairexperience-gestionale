@@ -1,5 +1,6 @@
 import Appointment from '../models/Appointment';
 import Operator from '../models/Operator';
+import SalonConfig, { SALONE_DEFAULT } from '../models/SalonConfig';
 
 export const toMin = (h: string) => { const [a, b] = h.split(':').map(Number); return a * 60 + b; };
 export const toHHMM = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
@@ -18,23 +19,30 @@ export async function operatoreOccupato(operatorId: any, inizio: Date, fine: Dat
   return Appointment.findOne(q);
 }
 
+// Turno del salone per un giorno della settimana (0=dom…6=sab).
+// Senza configurazione salvata si usa SALONE_DEFAULT.
+export async function turnoSalone(dow: number) {
+  const cfg = await SalonConfig.findOne().lean();
+  const t = (cfg?.turni?.length ? cfg.turni : SALONE_DEFAULT)[dow];
+  return t?.aperto ? t : null;
+}
+
 // Turno dell'operatore per un giorno specifico.
-// turni[0]=domenica … turni[6]=sabato. Se turni assente → orario salone.
-export function turnoDel(operator: any, data: Date) {
+// turni[0]=domenica … turni[6]=sabato. Turno operatore definito → vince
+// (apertura straordinaria o chiusura personale); assente → orario salone.
+export async function turnoDel(operator: any, data: Date, salone?: any) {
   const dow = data.getDay();
   const t = operator.turni?.[dow];
   const ds = `${data.getFullYear()}-${String(data.getMonth() + 1).padStart(2, '0')}-${String(data.getDate()).padStart(2, '0')}`;
   if ((operator.assenze || []).includes(ds)) return null;
-  if (!t) {
-    return dow === 0 ? null : { inizio: '09:00', fine: '19:00', pausaInizio: '13:00', pausaFine: '14:00' };
-  }
-  return t.attivo ? t : null;
+  if (t) return t.attivo ? t : null;
+  return salone !== undefined ? salone : turnoSalone(dow);
 }
 
 // Fasce libere di UN operatore per un giorno e una durata.
 export async function slotOperatore(operator: any, dataStr: string, durata: number, passo = 30) {
   const giorno = new Date(`${dataStr}T12:00:00`);
-  const turno = turnoDel(operator, giorno);
+  const turno = await turnoDel(operator, giorno);
   if (!turno) return [];
   const occupati = await Appointment.find({
     operator: operator._id,

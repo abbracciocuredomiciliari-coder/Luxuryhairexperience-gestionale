@@ -39,6 +39,14 @@ router.put('/:id', async (req, res) => {
   res.json(s);
 });
 
+router.delete('/:id', async (req, res) => {
+  const n = await SupplierInvoice.countDocuments({ supplier: req.params.id });
+  if (n) return res.status(400).json({ message: `Impossibile eliminare: ha ${n} fatture registrate. Disattivalo.` });
+  const s = await Supplier.findByIdAndDelete(req.params.id);
+  if (!s) return res.status(404).json({ message: 'Fornitore non trovato' });
+  res.json({ ok: true });
+});
+
 // GET /api/suppliers/:id/movimenti — storico fatture+pagamenti del fornitore
 router.get('/:id/movimenti', async (req, res) => {
   const fatture = await SupplierInvoice.find({ supplier: req.params.id }).sort({ dataDocumento: -1 });

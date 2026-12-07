@@ -11,10 +11,13 @@ export default function Operatori() {
   const [nuovo, setNuovo] = useState({ nome: '', reparti: [] as string[] });
   const [ferie, setFerie] = useState('');
   const [err, setErr] = useState('');
+  const [salone, setSalone] = useState<any[] | null>(null);
+  const [salMsg, setSalMsg] = useState('');
 
   const carica = () => {
     api.get('/operators/all').then(r => setOperatori(r.data || []));
     api.get('/operators/da-assegnare').then(r => setDaAssegnare(r.data || []));
+    api.get('/salon').then(r => setSalone(r.data.turni || []));
   };
   useEffect(() => { carica(); }, []);
 
@@ -31,6 +34,11 @@ export default function Operatori() {
   };
   const toggleAttivo = async (o: any) => {
     await api.put(`/operators/${o._id}`, { attivo: !o.attivo }); carica();
+  };
+  const elimina = async (o: any) => {
+    if (!confirm(`Eliminare definitivamente ${o.nome}?`)) return;
+    try { await api.delete(`/operators/${o._id}`); carica(); }
+    catch (e: any) { setErr(e?.response?.data?.message || 'Errore eliminazione'); }
   };
   const addFerie = async (o: any) => {
     if (!ferie) return;
@@ -50,6 +58,22 @@ export default function Operatori() {
     const turni = [...(o.turni || Array(7).fill({ attivo: false, inizio: '09:00', fine: '19:00', pausaInizio: '13:00', pausaFine: '14:00' }))];
     turni[i] = { ...turni[i], [campo]: val };
     setEdit({ ...o, turni });
+  };
+
+  const caricaFoto = (file: File | undefined, done: (foto: any) => void) => {
+    if (!file) return;
+    if (file.size > 400 * 1024) { setErr('Foto troppo grande — max 400 KB'); return; }
+    const rd = new FileReader();
+    rd.onload = () => done({ nome: file.name, tipo: file.type, dati: String(rd.result).split(',')[1] });
+    rd.readAsDataURL(file);
+  };
+
+  const setSal = (i: number, campo: string, val: any) =>
+    setSalone(s => { const t = [...(s || [])]; t[i] = { ...t[i], [campo]: val }; return t; });
+  const salvaSalone = async () => {
+    setSalMsg('');
+    try { await api.put('/salon', { turni: salone }); setSalMsg('Orari salvati'); }
+    catch (e: any) { setErr(e?.response?.data?.message || 'Errore salvataggio orari'); }
   };
 
   return (
@@ -79,6 +103,33 @@ export default function Operatori() {
         </div>
       )}
 
+      {salone && (
+        <div className="mPanel">
+          <h3>Orari del salone</h3>
+          <p className="muted small">Giorni e orari di apertura del negozio: valgono per tutti gli operatori senza un turno proprio. Per un'apertura straordinaria o un orario diverso, imposta il turno sul singolo operatore — vince sempre quello.</p>
+          <table className="tbl">
+            <thead><tr><th>Giorno</th><th>Aperto</th><th>Inizio</th><th>Fine</th><th>Pausa</th></tr></thead>
+            <tbody>{GIORNI.map((g, i) => {
+              const t = salone[i] || { aperto: false, inizio: '09:00', fine: '19:00' };
+              return (
+                <tr key={g}>
+                  <td>{g}</td>
+                  <td><input type="checkbox" checked={t.aperto} onChange={e => setSal(i, 'aperto', e.target.checked)} /></td>
+                  <td><input type="time" value={t.inizio} disabled={!t.aperto} onChange={e => setSal(i, 'inizio', e.target.value)} /></td>
+                  <td><input type="time" value={t.fine} disabled={!t.aperto} onChange={e => setSal(i, 'fine', e.target.value)} /></td>
+                  <td>
+                    <input type="time" value={t.pausaInizio || ''} disabled={!t.aperto} style={{ width: 80 }} onChange={e => setSal(i, 'pausaInizio', e.target.value)} />
+                    <input type="time" value={t.pausaFine || ''} disabled={!t.aperto} style={{ width: 80, marginLeft: 6 }} onChange={e => setSal(i, 'pausaFine', e.target.value)} />
+                  </td>
+                </tr>
+              );
+            })}</tbody>
+          </table>
+          <button className="btn sm mt" onClick={salvaSalone}>Salva orari salone</button>
+          {salMsg && <span className="muted small"> ✓ {salMsg}</span>}
+        </div>
+      )}
+
       <div className="mPanel">
         <h3>Aggiungi operatore</h3>
         <div className="row wrap">
@@ -97,12 +148,19 @@ export default function Operatori() {
       {operatori.map(o => (
         <div key={o._id} className="mPanel">
           <div className="row between wrap">
-            <h3>{o.nome} {!o.attivo && <span className="tag off">disattivo</span>}</h3>
+            <h3 style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              {o.foto?.dati
+                ? <img src={`data:${o.foto.tipo};base64,${o.foto.dati}`} alt={o.nome} style={{ width: 40, height: 40, objectFit: 'cover', borderRadius: '50%' }} />
+                : <span style={{ width: 40, height: 40, borderRadius: '50%', background: 'var(--line)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 14, color: 'var(--muted)' }}>{o.nome.slice(0, 1)}</span>}
+              {o.nome} {!o.attivo && <span className="tag off">disattivo</span>}
+              {o.mostraSito === false && <span className="tag off">non sul sito</span>}
+            </h3>
             <div className="row">
               <button className="btn alt sm" onClick={() => setEdit(edit?._id === o._id ? null : JSON.parse(JSON.stringify(o)))}>
                 {edit?._id === o._id ? 'Chiudi' : 'Turni e reparti'}
               </button>
               <button className="linkbtn" onClick={() => toggleAttivo(o)}>{o.attivo ? 'disattiva' : 'attiva'}</button>
+              <button className="linkbtn" onClick={() => elimina(o)}>elimina</button>
             </div>
           </div>
           <div className="row wrap">
@@ -121,7 +179,7 @@ export default function Operatori() {
                   </label>
                 ))}
               </div>
-              <h4 className="mt">Turni settimanali</h4>
+              <h4 className="mt">Turni settimanali <small className="muted">— se impostati vincono sull'orario del salone (anche aperture straordinarie)</small></h4>
               <table className="tbl">
                 <thead><tr><th>Giorno</th><th>Attivo</th><th>Inizio</th><th>Fine</th><th>Pausa</th></tr></thead>
                 <tbody>{GIORNI.map((g, i) => {
@@ -141,6 +199,28 @@ export default function Operatori() {
                 })}</tbody>
               </table>
               <button className="btn sm mt" onClick={() => salva(edit)}>Salva turni e reparti</button>
+
+              <h4 className="mt">Profilo sul sito — "La nostra squadra"</h4>
+              <div className="formgrid">
+                <div className="field wide"><span>Descrizione (ruolo, specialità, esperienza)</span>
+                  <textarea rows={2} value={edit.descrizione || ''} onChange={e => setEdit({ ...edit, descrizione: e.target.value })}
+                    placeholder="Es. Master colorist — 15 anni di esperienza in balayage e tagli sartoriali" /></div>
+                <div className="field"><span>Foto</span>
+                  <input type="file" accept="image/*" onChange={e => caricaFoto(e.target.files?.[0], f => setEdit({ ...edit, foto: f }))} />
+                  {edit.foto?.dati && (
+                    <div className="row" style={{ marginTop: 6 }}>
+                      <img src={`data:${edit.foto.tipo};base64,${edit.foto.dati}`} alt="foto" style={{ width: 64, height: 64, objectFit: 'cover', borderRadius: 8 }} />
+                      <button className="linkbtn" onClick={() => setEdit({ ...edit, foto: {} })}>rimuovi</button>
+                    </div>
+                  )}
+                </div>
+                <div className="field"><span>Pubblicazione</span>
+                  <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 12, marginTop: 8 }}>
+                    <input type="checkbox" checked={edit.mostraSito !== false} onChange={e => setEdit({ ...edit, mostraSito: e.target.checked })} />
+                    Mostra nella squadra sul sito
+                  </label>
+                </div>
+              </div>
             </>
           )}
 

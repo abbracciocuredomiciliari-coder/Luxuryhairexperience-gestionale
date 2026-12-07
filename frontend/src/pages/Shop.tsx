@@ -160,6 +160,12 @@ export default function Shop() {
             <h2>✅ Ordine n. {esito.ordine.numero} registrato</h2>
             <p><strong>{euro(esito.ordine.totaleCent)}</strong> · {esito.ordine.consegna === 'ritiro' ? 'ritiro in salone' : 'consegna a domicilio'}</p>
             <p className="small">{esito.messaggio}<br />Annota il numero d'ordine: ti servirà per verificarne lo stato insieme alla tua email.</p>
+            {esito.linkCartella && (
+              <p className="mt">
+                <a className="btn alt" href={esito.linkCartella}>Apri la tua cartella →</a>
+                <br /><small className="muted">Segui l'ordine, le prenotazioni e la tua armocromia dal tuo link personale.</small>
+              </p>
+            )}
             <div className="row mt" style={{ justifyContent: 'center' }}>
               <button className="btn" onClick={() => { setStep('vetrina'); setEsito(null); }}>Torna alla vetrina</button>
             </div>

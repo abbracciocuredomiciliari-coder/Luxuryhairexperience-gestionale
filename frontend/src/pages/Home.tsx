@@ -1,24 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../api';
+import { useSiteMedia, mediaSrc, MEDIA_SLOTS, type MediaSlotDef } from '../utils/siteMedia';
+import CallFab from '../components/CallFab';
 import '../lx.css';
 
-// Configurazione media del sito (dal pacchetto sorgente, ruolo gallery/hero).
-// Le didascalie e l'ordine corrispondono a cms-default.json.
-const MEDIA = [
-  { id: 'v129870', kind: 'video', url: '/assets/luxury-129870.mp4', poster: '/assets/luxury-129870.jpg', caption: 'Riflessi che conquistano.', role: 'gallery' },
-  { id: 'p129870_1', kind: 'image', url: '/assets/luxury-129870-foto-1.jpg', caption: 'Riflessi che conquistano.', role: 'gallery' },
-  { id: 'p129870_2', kind: 'image', url: '/assets/luxury-129870-foto-2.jpg', caption: 'Riflessi che conquistano.', role: 'gallery' },
-  { id: 'v129874', kind: 'video', url: '/assets/luxury-129874.mp4', poster: '/assets/luxury-129874.jpg', caption: 'Luce ai tuoi capelli.', role: 'gallery' },
-  { id: 'p129874_1', kind: 'image', url: '/assets/luxury-129874-foto-1.jpg', caption: 'Luce ai tuoi capelli.', role: 'gallery' },
-  { id: 'p129874_2', kind: 'image', url: '/assets/luxury-129874-foto-2.jpg', caption: 'Luce ai tuoi capelli.', role: 'gallery' },
-  { id: 'v129876', kind: 'video', url: '/assets/luxury-129876.mp4', poster: '/assets/luxury-129876.jpg', caption: 'Il taglio che ti racconta.', role: 'gallery' },
-  { id: 'p129876_1', kind: 'image', url: '/assets/luxury-129876-foto-1.jpg', caption: 'Il taglio che ti racconta.', role: 'gallery' },
-  { id: 'p129876_2', kind: 'image', url: '/assets/luxury-129876-foto-2.jpg', caption: 'Il taglio che ti racconta.', role: 'gallery' },
-  { id: 'v129878', kind: 'video', url: '/assets/luxury-129878.mp4', poster: '/assets/luxury-129878.jpg', caption: 'Onde di luce.', role: 'gallery' },
-  { id: 'p129878_1', kind: 'image', url: '/assets/luxury-129878-foto-1.jpg', caption: 'Onde di luce.', role: 'gallery' },
-  { id: 'p129878_2', kind: 'image', url: '/assets/luxury-129878-foto-2.jpg', caption: 'Onde di luce.', role: 'gallery' },
-] as const;
+// Le posizioni media arrivano da /public/media (gestionale → Media sito):
+// chiave presente = file caricato, assente = contenuto di default.
+interface MediaItem { id: string; kind: 'video' | 'image'; url: string; poster?: string; caption?: string }
+const galleryItems = (slot: (k: string) => MediaSlotDef): MediaItem[] =>
+  MEDIA_SLOTS.filter(s => s.group.startsWith('Galleria')).map(s => {
+    const m = slot(s.key);
+    return { id: m.key, kind: m.kind, url: mediaSrc(m.url), poster: mediaSrc(m.poster), caption: m.caption };
+  });
 
 const euroCent = (c: number) => `€ ${(c / 100).toFixed(2)}`;
 
@@ -38,8 +32,8 @@ const fotoArticolo = (p: any) => {
 
 // ── Galleria lavori (port di gallery.js): un lavoro alla volta, precedente/successivo,
 // contatore, tastiera, swipe, autoplay muto a ogni cambio, video fermato alla chiusura ──
-function GalleryModal({ kind, onClose }: { kind: 'video' | 'image'; onClose: () => void }) {
-  const items = MEDIA.filter(m => m.role === 'gallery' && m.kind === kind);
+function GalleryModal({ kind, items, onClose }: { kind: 'video' | 'image'; items: MediaItem[]; onClose: () => void }) {
+  const list = items.filter(m => m.kind === kind);
   const [at, setAt] = useState(0);
   const startX = useRef(0);
   const stageRef = useRef<HTMLDivElement | null>(null);
@@ -47,7 +41,7 @@ function GalleryModal({ kind, onClose }: { kind: 'video' | 'image'; onClose: () 
   const stopVideo = () => {
     stageRef.current?.querySelectorAll('video').forEach(v => { v.pause(); v.removeAttribute('src'); (v as any).load?.(); });
   };
-  const next = (n: number) => { if (items.length) { stopVideo(); setAt(a => (a + n + items.length) % items.length); } };
+  const next = (n: number) => { if (list.length) { stopVideo(); setAt(a => (a + n + list.length) % list.length); } };
 
   // Alla chiusura ferma eventuali video in riproduzione
   useEffect(() => () => stopVideo(), []);
@@ -60,9 +54,9 @@ function GalleryModal({ kind, onClose }: { kind: 'video' | 'image'; onClose: () 
     };
     document.addEventListener('keydown', h);
     return () => document.removeEventListener('keydown', h);
-  }, [items.length]);
+  }, [list.length]);
 
-  const m = items[at];
+  const m = list[at];
   return (
     <div className="work-viewer-wrap" role="dialog" aria-modal="true" aria-labelledby="viewerTitle"
       onClick={e => { if (e.target === e.currentTarget) onClose(); }}
@@ -85,9 +79,9 @@ function GalleryModal({ kind, onClose }: { kind: 'video' | 'image'; onClose: () 
         </div>
         <p className="viewer-caption">{m?.caption || ''}</p>
         <div className="viewer-controls">
-          <button type="button" onClick={() => next(-1)} disabled={items.length < 2} aria-label="Lavoro precedente">← Precedente</button>
-          <span className="viewer-count" aria-live="polite">{items.length ? `${at + 1} / ${items.length}` : '0 / 0'}</span>
-          <button type="button" onClick={() => next(1)} disabled={items.length < 2} aria-label="Lavoro successivo">Successivo →</button>
+          <button type="button" onClick={() => next(-1)} disabled={list.length < 2} aria-label="Lavoro precedente">← Precedente</button>
+          <span className="viewer-count" aria-live="polite">{list.length ? `${at + 1} / ${list.length}` : '0 / 0'}</span>
+          <button type="button" onClick={() => next(1)} disabled={list.length < 2} aria-label="Lavoro successivo">Successivo →</button>
         </div>
       </div>
     </div>
@@ -95,14 +89,18 @@ function GalleryModal({ kind, onClose }: { kind: 'video' | 'image'; onClose: () 
 }
 
 export default function Home() {
+  const { slot } = useSiteMedia();
   const [prodotti, setProdotti] = useState<any[]>([]);
+  const [squadra, setSquadra] = useState<any[]>([]);
   const [filtro, setFiltro] = useState('Tutti');
   const [gallery, setGallery] = useState<null | 'video' | 'image'>(null);
   const [navOpen, setNavOpen] = useState(false);
   const [videoOn, setVideoOn] = useState(true);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const galleryMedia = galleryItems(slot);
 
   useEffect(() => { api.get('/public/shop').then(r => setProdotti(r.data || [])).catch(() => {}); }, []);
+  useEffect(() => { api.get('/public/squadra').then(r => setSquadra(r.data || [])).catch(() => {}); }, []);
 
   const categorie = ['Tutti', ...Array.from(new Set(prodotti.map(p => p.categoria).filter(Boolean)))];
   const visibili = (filtro === 'Tutti' ? prodotti : prodotti.filter(p => p.categoria === filtro)).slice(0, 8);
@@ -113,11 +111,17 @@ export default function Home() {
     if (v.paused) { setVideoOn(true); } else { setVideoOn(false); }
   };
 
-  // il pulsante play/pausa sincronizza tutti i pannelli del triptych
+  // il pulsante play/pausa sincronizza tutti i pannelli del triptych.
+  // Watchdog: i 3 pannelli caricano lo stesso mp4 — al primo caricamento un
+  // pannello può restare fermo sul poster finché il file non è in cache;
+  // riproviamo a far partire chi è in pausa finché tutti girano.
   useEffect(() => {
-    document.querySelectorAll<HTMLVideoElement>('.hero-videos video').forEach(v => {
+    const tick = () => document.querySelectorAll<HTMLVideoElement>('.hero-videos video').forEach(v => {
       if (videoOn) v.play().catch(() => {}); else v.pause();
     });
+    tick();
+    const t = setInterval(tick, 1500);
+    return () => clearInterval(t);
   }, [videoOn]);
 
   return (
@@ -132,6 +136,7 @@ export default function Home() {
         </a>
         <nav aria-label="Menu principale" className={navOpen ? 'open' : ''} onClick={() => setNavOpen(false)}>
           <a href="#capelli">Il salone</a>
+          <a href="#squadra">La squadra</a>
           <a href="#lavori">I nostri lavori</a>
           <a href="#armocromia">Armocromia</a>
           <Link to="/shop">La boutique</Link>
@@ -147,12 +152,12 @@ export default function Home() {
       <main id="main">
         {/* HERO con video */}
         <section className="hero" id="home" aria-label="Benvenuti in Luxury Hair Experience">
-          <img className="hero-poster" src="/assets/luxury-129878-foto-2.jpg" alt="Capelli luminosi e curati" />
+          <img className="hero-poster" src={mediaSrc(slot('hero_poster').url)} alt="Capelli luminosi e curati" />
           {/* video verticale 9:16 → triptych: 3 pannelli affiancati a piena altezza, nessun taglio */}
           <div className="hero-videos">
             {[0, 1, 2].map(i => (
-              <video key={i} ref={i === 0 ? videoRef : undefined} autoPlay muted loop playsInline preload="metadata" poster="/assets/luxury-129870-foto-2.jpg" aria-label={i === 0 ? 'Lavorazioni Luxury Hair Experience senza inquadrature dei visi' : undefined} aria-hidden={i > 0 || undefined}>
-                <source src="/assets/luxury-montaggio.mp4" type="video/mp4" />
+              <video key={`${i}-${slot('hero_video').url}`} ref={i === 0 ? videoRef : undefined} autoPlay muted loop playsInline preload="auto" onCanPlay={e => { if (videoOn) e.currentTarget.play().catch(() => {}); }} poster={mediaSrc(slot('hero_video').poster)} aria-label={i === 0 ? 'Lavorazioni Luxury Hair Experience senza inquadrature dei visi' : undefined} aria-hidden={i > 0 || undefined}>
+                <source src={mediaSrc(slot('hero_video').url)} type="video/mp4" />
               </video>
             ))}
           </div>
@@ -166,7 +171,7 @@ export default function Home() {
               <a className="text-link" href="#lavori">Guarda i nostri lavori <span>↓</span></a>
             </div>
           </div>
-          <div className="hero-photo"><img src="/assets/luxury-129878-foto-2.jpg" alt="Onde e riflessi realizzati da Luxury" /><span>La tua luce. Il tuo stile.</span></div>
+          <div className="hero-photo"><img src={mediaSrc(slot('hero_photo').url)} alt="Onde e riflessi realizzati da Luxury" /><span>La tua luce. Il tuo stile.</span></div>
           <span className="hero-side-note">HAIR ATELIER / ROMA</span>
           <div className="hero-bottom">
             <span>IL TUO STILE. LA TUA FIRMA.</span>
@@ -183,11 +188,38 @@ export default function Home() {
             <p className="section-description">Il tuo taglio. Il tuo colore. La tua personalità.</p>
           </div>
           <div className="services">
-            <Link className="service" to="/prenota"><div className="image-wrap"><img src="/assets/luxury-129876-foto-1.jpg" loading="lazy" alt="Styling e cura dei capelli" /><span className="round-arrow">→</span></div><div className="service-title"><h3>Taglio & styling</h3><span>01</span></div><p>Forme e movimento, per esprimere chi sei.</p></Link>
-            <Link className="service" to="/prenota"><div className="image-wrap"><img src="/assets/luxury-129870-foto-2.jpg" loading="lazy" alt="Riflessi e sfumature su capelli lunghi" /><span className="round-arrow">→</span></div><div className="service-title"><h3>Colore & luce</h3><span>02</span></div><p>Riflessi e sfumature che accendono il tuo look.</p></Link>
-            <Link className="service" to="/prenota"><div className="image-wrap"><img src="/assets/luxury-129878-foto-2.jpg" loading="lazy" alt="Onde e styling realizzati da Luxury" /><span className="round-arrow">→</span></div><div className="service-title"><h3>Onde & movimento</h3><span>03</span></div><p>La piega che cambia la giornata.</p></Link>
+            <Link className="service" to="/prenota?servizio=taglio"><div className="image-wrap"><img src={mediaSrc(slot('servizio_1').url)} loading="lazy" alt="Styling e cura dei capelli" /><span className="round-arrow">→</span></div><div className="service-title"><h3>Taglio & styling</h3><span>01</span></div><p>Forme e movimento, per esprimere chi sei.</p></Link>
+            <Link className="service" to="/prenota?servizio=colore"><div className="image-wrap"><img src={mediaSrc(slot('servizio_2').url)} loading="lazy" alt="Riflessi e sfumature su capelli lunghi" /><span className="round-arrow">→</span></div><div className="service-title"><h3>Colore & luce</h3><span>02</span></div><p>Riflessi e sfumature che accendono il tuo look.</p></Link>
+            <Link className="service" to="/prenota?servizio=piega"><div className="image-wrap"><img src={mediaSrc(slot('servizio_3').url)} loading="lazy" alt="Onde e styling realizzati da Luxury" /><span className="round-arrow">→</span></div><div className="service-title"><h3>Onde & movimento</h3><span>03</span></div><p>La piega che cambia la giornata.</p></Link>
           </div>
         </section>
+
+        {/* LA NOSTRA SQUADRA — operatori pubblicati dal gestionale */}
+        {squadra.length > 0 && (
+          <section className="section team" id="squadra">
+            <div className="section-head">
+              <div><p className="eyebrow">LE MANI DI LUXURY</p><h2>La nostra<br /><em>squadra.</em></h2></div>
+              <p className="section-description">Chi ti accoglie in salone.</p>
+            </div>
+            {!!slot('squadra_gruppo').url && (
+              <img className="team-banner" src={mediaSrc(slot('squadra_gruppo').url)} alt="La squadra Luxury" loading="lazy" />
+            )}
+            <div className="team-grid">
+              {squadra.map((o: any) => (
+                <div key={o._id} className="team-card">
+                  {o.foto
+                    ? <img className="team-photo" src={o.foto} alt={o.nome} loading="lazy" />
+                    : <div className="team-photo placeholder">{o.nome.slice(0, 1)}</div>}
+                  <div className="team-info">
+                    <strong>{o.nome}</strong>
+                    {!!o.reparti?.length && <div className="team-reparti">{o.reparti.map((r: string) => <span key={r}>{r}</span>)}</div>}
+                    {o.descrizione && <p>{o.descrizione}</p>}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
 
         {/* LAVORI — due accessi alle gallerie */}
         <section className="signature-section" id="lavori">
@@ -197,11 +229,11 @@ export default function Home() {
           </div>
           <div className="work-doors">
             <button className="work-door" onClick={() => setGallery('video')}>
-              <img src="/assets/luxury-129870.jpg" alt="Dettaglio di un lavoro Luxury" loading="lazy" />
+              <img src={mediaSrc(slot('lavori_porta_video').url)} alt="Dettaglio di un lavoro Luxury" loading="lazy" />
               <span><b>Guarda i video</b><small>Apri e scorri i nostri lavori →</small></span>
             </button>
             <button className="work-door" onClick={() => setGallery('image')}>
-              <img src="/assets/luxury-129874-foto-1.jpg" alt="Colore realizzato da Luxury" loading="lazy" />
+              <img src={mediaSrc(slot('lavori_porta_foto').url)} alt="Colore realizzato da Luxury" loading="lazy" />
               <span><b>Guarda le foto</b><small>Apri e scorri i nostri lavori →</small></span>
             </button>
           </div>
@@ -219,7 +251,7 @@ export default function Home() {
         {/* ARMOCROMIA */}
         <section className="color-section" id="armocromia">
           <div className="color-visual">
-            <img src="/assets/luxury-129870-foto-2.jpg" loading="lazy" alt="Riflessi e sfumature realizzati da Luxury" />
+            <img src={mediaSrc(slot('armocromia').url)} loading="lazy" alt="Riflessi e sfumature realizzati da Luxury" />
             <div className="palette-card"><span>LA TUA PALETTE. LA TUA PERSONALITÀ.</span>
               <div className="swatches"><i style={{ ['--swatch' as any]: '#883c39' }}></i><i style={{ ['--swatch' as any]: '#c38d70' }}></i><i style={{ ['--swatch' as any]: '#d9bba2' }}></i><i style={{ ['--swatch' as any]: '#686956' }}></i><i style={{ ['--swatch' as any]: '#323f48' }}></i></div>
             </div>
@@ -230,7 +262,7 @@ export default function Home() {
             <p>La tua palette. La tua luce.</p>
             <p>Dai capelli al guardaroba.<br />Trova la tua armonia.</p>
             <div className="color-steps"><span>01 <b>Scopri la tua palette</b></span><span>02 <b>Immagina il tuo look</b></span><span>03 <b>Lasciati ispirare in boutique</b></span></div>
-            <Link className="button" to="/prenota">Scopri i tuoi colori <span>→</span></Link>
+            <Link className="button" to="/prenota?servizio=armocromia">Scopri i tuoi colori <span>→</span></Link>
           </div>
         </section>
 
@@ -281,6 +313,11 @@ export default function Home() {
           <div className="visit-info">
             <p>Via Appia Nuova 287, Roma</p>
             <p className="muted">Un luogo dove capelli, colori e moda si incontrano.</p>
+            <div className="visit-phones">
+              <a href="tel:+393933152715">📱 Cellulare <b>393 315 2715</b></a>
+              <a href="tel:+390664012441">☎ Fisso <b>06 6401 2441</b></a>
+              <a href="https://wa.me/393933152715" target="_blank" rel="noopener">💬 WhatsApp <b>scrivici</b></a>
+            </div>
             <a className="text-link" href="https://www.google.com/maps/search/?api=1&query=Via+Appia+Nuova+287+Roma" target="_blank" rel="noopener">Come raggiungerci <span>→</span></a>
           </div>
           <div className="visit-mark" aria-hidden="true">L<span>✦</span></div>
@@ -291,14 +328,16 @@ export default function Home() {
         <a className="brand footer-brand" href="#home"><span className="brand-main">LUXURY<span className="brand-star">✦</span></span><span className="brand-sub">HAIR EXPERIENCE</span></a>
         <div className="footer-line"><p>Il tuo stile. La tua firma.</p><a href="#home">Torna su ↑</a></div>
         <div className="footer-bottom">
-          <span>© {new Date().getFullYear()} Luxury Hair Experience · Roma</span>
+          <span>© {new Date().getFullYear()} Luxury Hair Experience · Roma · Tel <a href="tel:+393933152715">393 315 2715</a> · <a href="tel:+390664012441">06 6401 2441</a></span>
           <Link to="/gestionale/login">Area riservata</Link>
         </div>
       </footer>
 
-      <div className="mobilebar"><a href="#capelli">Salone</a><a href="#lavori">I nostri lavori</a><Link to="/prenota">Prenota →</Link></div>
+      <div className="mobilebar"><a href="#capelli">Salone</a><a href="#lavori">I nostri lavori</a><a href="tel:+393933152715">📞 Chiama</a><Link to="/prenota">Prenota →</Link></div>
 
-      {gallery && <GalleryModal kind={gallery} onClose={() => setGallery(null)} />}
+      <CallFab />
+
+      {gallery && <GalleryModal kind={gallery} items={galleryMedia} onClose={() => setGallery(null)} />}
     </div>
   );
 }

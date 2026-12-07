@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import Sale from '../models/Sale';
 import Product from '../models/Product';
+import Order from '../models/Order';
 import CashMovement from '../models/CashMovement';
 import { requireAuth } from '../middleware/auth';
 
@@ -17,6 +18,42 @@ router.get('/', async (req, res) => {
     if (to) q.createdAt.$lte = new Date(`${to}T23:59:59.999`);
   }
   res.json(await Sale.find(q).populate('client', 'firstName lastName').sort({ numero: -1 }).limit(300));
+});
+
+// GET /api/sales/utile?from=&to= — margine articoli: vendite non stornate
+// + ordini sito non annullati, raggruppato per articolo.
+router.get('/utile', async (req, res) => {
+  const { from, to } = req.query;
+  const range: any = {};
+  if (from) range.$gte = new Date(`${from}T00:00:00`);
+  if (to) range.$lte = new Date(`${to}T23:59:59.999`);
+
+  const perArticolo = new Map<string, { descrizione: string; quantita: number; ricavoCent: number; utileCent: number }>();
+  const acc = (desc: string, q: number, pv: number, pa: number) => {
+    const a = perArticolo.get(desc) || { descrizione: desc, quantita: 0, ricavoCent: 0, utileCent: 0 };
+    a.quantita += q; a.ricavoCent += pv * q; a.utileCent += (pv - (pa || 0)) * q;
+    perArticolo.set(desc, a);
+  };
+
+  const qV: any = { stornata: false };
+  const qO: any = { stato: { $ne: 'annullato' } };
+  if (from || to) { qV.createdAt = range; qO.createdAt = range; }
+
+  const [vendite, ordini] = await Promise.all([
+    Sale.find(qV).select('righe').lean(),
+    Order.find(qO).select('righe').lean(),
+  ]);
+  for (const v of vendite) for (const r of v.righe) {
+    if (r.tipo === 'prodotto') acc(r.descrizione, r.quantita, r.prezzoCent, r.prezzoAcquistoCent || 0);
+  }
+  for (const o of ordini) for (const r of o.righe) acc(r.descrizione, r.quantita, r.prezzoCent, r.prezzoAcquistoCent || 0);
+
+  const articoli = [...perArticolo.values()].sort((a, b) => b.utileCent - a.utileCent);
+  res.json({
+    utileCent: articoli.reduce((s, a) => s + a.utileCent, 0),
+    ricavoCent: articoli.reduce((s, a) => s + a.ricavoCent, 0),
+    articoli,
+  });
 });
 
 // Scarico scorte atomico: ogni riga usa findOneAndUpdate con guard sulla
@@ -53,8 +90,21 @@ router.post('/', async (req, res) => {
   const { righe, metodo, clientId, note } = req.body || {};
   if (!Array.isArray(righe) || !righe.length) return res.status(400).json({ message: 'Righe vendita obbligatorie' });
   try {
+    // Snapshot costo acquisto sulle righe prodotto (utile storico stabile)
+    for (const r of righe) {
+      if (r.tipo === 'prodotto' && r.rifId && r.prezzoAcquistoCent === undefined) {
+        const p = await Product.findById(r.rifId).select('prezzoAcquistoCent').lean();
+        r.prezzoAcquistoCent = p?.prezzoAcquistoCent || 0;
+      }
+    }
     await scaricaRighe(righe);
     const totaleCent = righe.reduce((s: number, r: any) => s + r.prezzoCent * r.quantita, 0);
+    // IVA 22% inclusa nei prezzi → scorporo: quota = tot − tot/1.22
+    const ivaCent = righe.reduce((s: number, r: any) => {
+      const t = r.prezzoCent * r.quantita;
+      return s + (t - Math.round(t / 1.22));
+    }, 0);
+    const utileCent = righe.reduce((s: number, r: any) => s + (r.tipo === 'prodotto' ? (r.prezzoCent - (r.prezzoAcquistoCent || 0)) * r.quantita : 0), 0);
     const reparto = righe.find((r: any) => r.reparto)?.reparto || 'altro';
 
     // Progressivo con retry su collisione dell'indice univoco
@@ -69,7 +119,7 @@ router.post('/', async (req, res) => {
       });
       try {
         sale = await Sale.create({
-          numero, righe, totaleCent, metodo: metodo || 'contanti',
+          numero, righe, totaleCent, ivaCent, utileCent, metodo: metodo || 'contanti',
           client: clientId || undefined, note: note || '', cashMovement: mov._id,
         });
         mov.collegamento!.rifId = sale._id;

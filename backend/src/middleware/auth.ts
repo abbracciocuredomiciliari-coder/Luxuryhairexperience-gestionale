@@ -54,7 +54,7 @@ export function requireClient(req: AuthRequest, res: Response, next: NextFunctio
 }
 
 export const signUser = (id: string, role: string) =>
-  jwt.sign({ sub: id, role }, JWT_SECRET, { expiresIn: '12h' });
+  jwt.sign({ sub: id, role }, JWT_SECRET, { expiresIn: '24h' });
 
 export const signClient = (clientId: string) =>
   jwt.sign({ sub: clientId, type: 'client' }, JWT_SECRET, { expiresIn: '30d' });

@@ -30,6 +30,15 @@ export default function Fornitori() {
     catch (e: any) { setErr(e?.response?.data?.message || 'Errore'); }
   };
 
+  const toggleAttivo = async (f: any) => {
+    await api.put(`/suppliers/${f._id}`, { attivo: !f.attivo }); carica();
+  };
+  const eliminaFornitore = async (f: any) => {
+    if (!confirm(`Eliminare definitivamente il fornitore "${f.nome}"?`)) return;
+    try { await api.delete(`/suppliers/${f._id}`); carica(); }
+    catch (e: any) { setErr(e?.response?.data?.message || 'Errore eliminazione'); }
+  };
+
   const fileBase64 = (f: File) => new Promise<string>((ok, ko) => {
     const r = new FileReader();
     r.onload = () => ok(String(r.result).split(',')[1]);
@@ -108,7 +117,7 @@ export default function Fornitori() {
             <div className="field"><span>Fornitore</span>
               <select value={nuovaI.supplier} onChange={e => setNuovaI({ ...nuovaI, supplier: e.target.value })}>
                 <option value="">— scegli —</option>
-                {fornitori.map(f => <option key={f._id} value={f._id}>{f.nome}</option>)}
+                {fornitori.filter(f => f.attivo !== false).map(f => <option key={f._id} value={f._id}>{f.nome}</option>)}
               </select>
             </div>
             <div className="field"><span>Numero fattura</span><input value={nuovaI.numero} onChange={e => setNuovaI({ ...nuovaI, numero: e.target.value })} /></div>
@@ -141,18 +150,22 @@ export default function Fornitori() {
 
       {tab === 'conti' && (
         <table className="tbl">
-          <thead><tr><th>Fornitore</th><th>Contatti</th><th className="r">Fatturato</th><th className="r">Pagato</th><th className="r">Saldo</th></tr></thead>
+          <thead><tr><th>Fornitore</th><th>Contatti</th><th className="r">Fatturato</th><th className="r">Pagato</th><th className="r">Saldo</th><th /></tr></thead>
           <tbody>
             {fornitori.map(f => (
               <tr key={f._id}>
-                <td><b>{f.nome}</b>{f.piva && <small> · P.IVA {f.piva}</small>}</td>
+                <td><b>{f.nome}</b>{f.piva && <small> · P.IVA {f.piva}</small>} {f.attivo === false && <span className="tag off">disattivo</span>}</td>
                 <td>{f.email} {f.telefono} {f.contatti}</td>
                 <td className="r">{euro(f.dovutoCent)}</td>
                 <td className="r">{euro(f.pagatoCent)}</td>
                 <td className={`r ${f.saldoCent > 0 ? 'neg' : ''}`}><b>{euro(f.saldoCent)}</b></td>
+                <td className="r">
+                  <button className="linkbtn" onClick={() => toggleAttivo(f)}>{f.attivo !== false ? 'disattiva' : 'attiva'}</button>
+                  <button className="linkbtn" onClick={() => eliminaFornitore(f)}>elimina</button>
+                </td>
               </tr>
             ))}
-            {!fornitori.length && <tr><td colSpan={5} className="muted">Nessun fornitore registrato.</td></tr>}
+            {!fornitori.length && <tr><td colSpan={6} className="muted">Nessun fornitore registrato.</td></tr>}
           </tbody>
         </table>
       )}

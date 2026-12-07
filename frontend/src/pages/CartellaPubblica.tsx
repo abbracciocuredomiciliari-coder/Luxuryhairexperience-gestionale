@@ -17,10 +17,23 @@ export default function CartellaPubblica() {
   const t = params.get('t') || '';
   const [data, setData] = useState<any | null>(null);
   const [err, setErr] = useState('');
+  const [accessoEmail, setAccessoEmail] = useState('');
+  const [accessoMsg, setAccessoMsg] = useState('');
 
-  const carica = () => api.get('/public/cartella', { params: { t } }).then(r => setData(r.data))
-    .catch(e => setErr(e?.response?.data?.message || 'Link non valido'));
+  const carica = () => {
+    if (!t) { setErr(''); return; }
+    api.get('/public/cartella', { params: { t } }).then(r => setData(r.data))
+      .catch(e => setErr(e?.response?.data?.message || 'Link non valido'));
+  };
   useEffect(() => { carica(); }, [t]);
+
+  const richiediAccesso = async () => {
+    setAccessoMsg('');
+    try {
+      const res = await api.post('/public/accesso-cartella', { email: accessoEmail });
+      setAccessoMsg(res.data.message);
+    } catch { setAccessoMsg('Servizio momentaneamente non disponibile.'); }
+  };
 
   const annulla = async (id: string) => {
     if (!confirm('Vuoi annullare questo appuntamento?')) return;
@@ -35,7 +48,20 @@ export default function CartellaPubblica() {
     <div className="site-shell">
       <SiteHeader attivo="cartella" />
       <div className="site-wrap" style={{ maxWidth: 720 }}>
-        {err && <div className="mPanel"><div className="err">{err}</div><p className="small mt">Richiedi un nuovo link di accesso dalla <Link to="/prenota" style={{ color: 'var(--forest)', fontWeight: 700 }}>pagina prenotazioni</Link>.</p></div>}
+        {(!t || err) && (
+          <div className="mPanel">
+            {err && <div className="err mb">{err}</div>}
+            <h3>La mia cartella</h3>
+            <p className="small">Accedi con l'email usata per prenotare o ordinare: ti inviamo un link personale che apre direttamente questa pagina (appuntamenti, ordini, annullamenti). Il link non va incollato da nessuna parte — basta cliccarlo.</p>
+            <div className="row mt">
+              <input type="email" placeholder="la-tua@email.it" value={accessoEmail}
+                onChange={e => setAccessoEmail(e.target.value)}
+                style={{ border: '1px solid var(--line)', borderRadius: 7, padding: '10px 12px', flex: 1, minWidth: 220 }} />
+              <button className="btn" onClick={richiediAccesso} disabled={!accessoEmail}>Inviami il link di accesso</button>
+            </div>
+            {accessoMsg && <p className="small mt">{accessoMsg}</p>}
+          </div>
+        )}
         {data && (
           <div className="fade-in">
             <div className="mPanel tac">

@@ -21,19 +21,21 @@ async function seed() {
   await connectDB();
 
   const adminEmail = 'info@luxuryhairexperience.it';
-  let admin = await User.findOne({ email: adminEmail });
-  if (!admin) {
-    const password = process.env.ADMIN_PASSWORD || 'Luxury2026!';
-    admin = await User.create({
-      name: 'Titolare Luxury',
-      email: adminEmail,
-      passwordHash: await bcrypt.hash(password, 10),
-      role: 'admin',
-    });
-    console.log(`Admin creato: ${adminEmail} (password da .env ADMIN_PASSWORD)`);
-  } else {
-    console.log('Admin già presente');
+  if (await User.countDocuments({})) {
+    // DB già inizializzato: non ricreare dati dimostrativi che l'utente
+    // potrebbe aver eliminato (operatori, prodotti, fornitori seed).
+    console.log('DB già inizializzato — seed saltato');
+    await mongoose.disconnect();
+    return;
   }
+  const password = process.env.ADMIN_PASSWORD || 'Luxury2026!';
+  const admin = await User.create({
+    name: 'Titolare Luxury',
+    email: adminEmail,
+    passwordHash: await bcrypt.hash(password, 10),
+    role: 'admin',
+  });
+  console.log(`Admin creato: ${adminEmail} (password da .env ADMIN_PASSWORD)`);
 
   // ── Operatori: 5 parrucchieri + estetista + onicotecnica ──
   const operatori = [

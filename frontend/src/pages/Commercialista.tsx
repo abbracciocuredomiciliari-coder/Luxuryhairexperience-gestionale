@@ -69,6 +69,19 @@ export default function Commercialista() {
             <div className="kpi"><span>Valore scorte</span><b>{euro(d.valoreScorteCent)}</b></div>
           </div>
 
+          {d.iva && (
+            <div className="mPanel">
+              <h3>IVA del periodo — da portare al commercialista</h3>
+              <div className="kpis">
+                <div className="kpi"><span>IVA su vendite banco</span><b>{euro(d.iva.debitoVenditeCent)}</b></div>
+                <div className="kpi"><span>IVA su ordini sito</span><b>{euro(d.iva.debitoOrdiniCent)}</b></div>
+                <div className="kpi"><span>IVA a credito (fatture)</span><b>{euro(d.iva.creditoFattureCent)}</b></div>
+                <div className="kpi"><span>IVA da versare</span><b className={d.iva.daVersareCent >= 0 ? 'neg' : ''}>{euro(d.iva.daVersareCent)}</b></div>
+              </div>
+              <p className="muted small mt">Scorporo IVA 22% su vendite e ordini (prezzi IVA-inclusa). Il versamento preciso lo fa il commercialista — questo è l'indicatore di periodo.</p>
+            </div>
+          )}
+
           <div className="row wrap mb">
             <button className="btn sm" onClick={() => scarica('movimenti')}>CSV movimenti</button>
             <button className="btn sm" onClick={() => scarica('fatture')}>CSV fatture</button>

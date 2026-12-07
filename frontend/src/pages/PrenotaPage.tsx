@@ -23,16 +23,19 @@ export default function PrenotaPage() {
   // Accesso cartella via email
   const [accessoEmail, setAccessoEmail] = useState('');
   const [accessoMsg, setAccessoMsg] = useState('');
-  const [accessoLink, setAccessoLink] = useState('');
 
   const [searchParams] = useSearchParams();
   const servizioParam = searchParams.get('servizio');
   useEffect(() => { api.get('/public/services').then(r => setServizi(r.data || [])).catch(() => {}); }, []);
-  // Arrivo dalla vetrina con un servizio già scelto (?servizio=<id>)
+  // Arrivo dalla vetrina con un servizio già scelto (?servizio=<id o parola chiave>)
+  // → salta diretto allo step data/ora
   useEffect(() => {
     if (servizioParam && servizi.length) {
-      const s = servizi.find(x => x._id === servizioParam);
-      if (s && s._id !== servizio?._id) setServizio(s);
+      const k = servizioParam.toLowerCase();
+      const s = servizi.find(x => x._id === servizioParam)
+        || servizi.find(x => x.nome.toLowerCase().includes(k))
+        || servizi.find(x => (x.categoria || '').toLowerCase().includes(k));
+      if (s && s._id !== servizio?._id) { setServizio(s); setStep(2); }
     }
   }, [servizioParam, servizi]);
   useEffect(() => {
@@ -44,7 +47,8 @@ export default function PrenotaPage() {
   }, [servizio, data, operatore]);
   useEffect(() => {
     if (!servizio) { setOperatori([]); return; }
-    api.get('/public/operatori', { params: { reparto: servizio.reparto } })
+    const params = servizio._id === 'generico' ? {} : { reparto: servizio.reparto };
+    api.get('/public/operatori', { params })
       .then(r => setOperatori(r.data || [])).catch(() => setOperatori([]));
   }, [servizio]);
 
@@ -59,11 +63,10 @@ export default function PrenotaPage() {
   };
 
   const richiediAccesso = async () => {
-    setAccessoMsg(''); setAccessoLink('');
+    setAccessoMsg('');
     try {
       const res = await api.post('/public/accesso-cartella', { email: accessoEmail });
       setAccessoMsg(res.data.message);
-      if (res.data.linkCollaudo) setAccessoLink(res.data.linkCollaudo);
     } catch { setAccessoMsg('Servizio momentaneamente non disponibile.'); }
   };
 
@@ -94,17 +97,23 @@ export default function PrenotaPage() {
                   <div className="prezzo">€ {Number(s.prezzo).toFixed(2)} <small style={{ fontWeight: 400, color: 'var(--muted)' }}>· {s.durataMinuti} min</small></div>
                 </div>
               ))}
-              {servizi.length === 0 && <div className="empty"><b>Listino in preparazione</b>Torna presto a trovarci.</div>}
+            </div>
+            <div style={{ marginTop: 24, textAlign: 'center' }}>
+              <button className="btn prenota-generico"
+                onClick={() => { setServizio({ _id: 'generico', nome: 'Appuntamento', categoria: 'Generale', durataMinuti: 60, prezzo: 0 }); setStep(2); }}>
+                Prenota appuntamento →
+              </button>
             </div>
           </div>
         )}
 
         {step === 2 && servizio && (
           <div className="mPanel fade-in">
-            <h3>{servizio.nome} · {servizio.durataMinuti} minuti · € {Number(servizio.prezzo).toFixed(2)}</h3>
-            <div className="formgrid" style={{ gridTemplateColumns: '220px 220px 1fr' }}>
+            <h3>{servizio.nome} · {servizio.durataMinuti} minuti · {servizio._id === 'generico' ? 'prezzo da concordare' : `€ ${Number(servizio.prezzo).toFixed(2)}`}</h3>
+            <div className="formgrid">
               <div className="field"><span>Giorno</span>
                 <input type="date" min={dstr(new Date())} value={data} onChange={e => setData(e.target.value)} />
+                {data && <small className="muted">{new Date(`${data}T12:00:00`).toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</small>}
               </div>
               <div className="field"><span>Professionista</span>
                 <select value={operatore} onChange={e => { setOperatore(e.target.value); setOra(''); }}>
@@ -112,8 +121,8 @@ export default function PrenotaPage() {
                   {operatori.map(o => <option key={o._id} value={o._id}>{o.nome}</option>)}
                 </select>
               </div>
-              <div className="field"><span>Orario disponibile</span>
-                {chiuso && <div className="empty"><b>Salone chiuso in questo giorno</b>Scegli un'altra data.</div>}
+              <div className="field wide"><span>Orario disponibile</span>
+                {chiuso && <div className="empty"><b>{data < dstr(new Date()) ? 'Data già passata' : 'Salone chiuso in questo giorno'}</b>Scegli un'altra data.</div>}
                 {!chiuso && (
                   <div className="slot-grid">
                     {slots.map(s => (
@@ -140,7 +149,9 @@ export default function PrenotaPage() {
               <div className="field"><span>Cognome</span><input value={dati.lastName} onChange={e => setDati({ ...dati, lastName: e.target.value })} /></div>
               <div className="field"><span>Email * (per conferma e accesso alla tua cartella)</span><input type="email" value={dati.email} onChange={e => setDati({ ...dati, email: e.target.value })} /></div>
               <div className="field"><span>Telefono</span><input value={dati.phone} onChange={e => setDati({ ...dati, phone: e.target.value })} /></div>
-              <div className="field wide"><span>Note per il salone</span><input value={dati.note} onChange={e => setDati({ ...dati, note: e.target.value })} placeholder="Allergie, preferenze, richieste particolari…" /></div>
+              <div className="field wide"><span>{servizio._id === 'generico' ? 'Cosa ti serve? *' : 'Note per il salone'}</span>
+                <input value={dati.note} onChange={e => setDati({ ...dati, note: e.target.value })}
+                  placeholder={servizio._id === 'generico' ? 'Es. extension, trattamento particolare, cerimonia…' : 'Allergie, preferenze, richieste particolari…'} /></div>
               <div className="field wide">
                 <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', fontSize: 12 }}>
                   <input type="checkbox" checked={dati.consensoPrivacy} onChange={e => setDati({ ...dati, consensoPrivacy: e.target.checked })} />
@@ -150,7 +161,7 @@ export default function PrenotaPage() {
             </div>
             <div className="row mt">
               <button className="btn alt" onClick={() => setStep(2)}>← Indietro</button>
-              <button className="btn" disabled={busy || !dati.firstName || !dati.email || !dati.consensoPrivacy} onClick={prenota}>
+              <button className="btn" disabled={busy || !dati.firstName || !dati.email || !dati.consensoPrivacy || (servizio._id === 'generico' && !dati.note.trim())} onClick={prenota}>
                 {busy ? 'Registrazione…' : 'Conferma prenotazione'}
               </button>
             </div>
@@ -177,7 +188,6 @@ export default function PrenotaPage() {
             <button className="btn" onClick={richiediAccesso} disabled={!accessoEmail}>Inviami il link di accesso</button>
           </div>
           {accessoMsg && <p className="small mt">{accessoMsg}</p>}
-          {accessoLink && <p className="small"><a href={accessoLink} style={{ color: 'var(--forest)', fontWeight: 700 }}>→ Apri la cartella (link di collaudo)</a></p>}
         </div>
       </div>
     </div>

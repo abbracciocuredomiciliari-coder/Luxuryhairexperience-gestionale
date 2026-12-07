@@ -1,24 +1,58 @@
 import { Router } from 'express';
 import crypto from 'crypto';
+import mongoose from 'mongoose';
 import Client from '../models/Client';
 import Service from '../models/Service';
 import Appointment from '../models/Appointment';
 import Operator from '../models/Operator';
 import Product from '../models/Product';
 import Order from '../models/Order';
+import SiteMedia from '../models/SiteMedia';
 import { slotOperatore, operatoriReparto, operatoreOccupato } from '../utils/agenda';
+import { mailPrenCliente, mailPrenSalone, mailOrdCliente, mailOrdSalone, mailLinkCartella } from '../utils/mailer';
 
 const router = Router();
 
+// Servizio "ombrello" interno: permette la prenotazione libera anche senza
+// listino attivo. Creato una volta sola, mai esposto nel listino.
+const generico = async () => {
+  let s = await Service.findOne({ interno: true });
+  if (!s) s = await Service.create({
+    nome: 'Prenotazione libera', categoria: 'Generale', reparto: 'altro',
+    durataMinuti: 60, prezzo: 0, attivo: true, interno: true,
+  });
+  return s;
+};
+
+// Operatori eleggibili: servizio interno → qualsiasi operatore attivo
+const opsPer = async (service: any) =>
+  service?.interno ? await Operator.find({ attivo: true }).sort({ nome: 1 }) : operatoriReparto(service.reparto);
+
 // GET /api/public/services — listino attivo per il sito
 router.get('/services', async (_req, res) => {
-  res.json(await Service.find({ attivo: true }).sort({ ordine: 1, nome: 1 }));
+  res.json(await Service.find({ attivo: true, interno: { $ne: true } }).sort({ ordine: 1, nome: 1 }));
 });
 
-// GET /api/public/operatori?reparto= — nomi operatori del reparto (solo nome, niente dati interni)
+// GET /api/public/operatori?reparto= — nomi operatori del reparto (vuoto = tutti gli attivi)
 router.get('/operatori', async (req, res) => {
-  const ops = await operatoriReparto(req.query.reparto as string);
+  const reparto = req.query.reparto as string;
+  const ops = reparto ? await operatoriReparto(reparto) : await Operator.find({ attivo: true }).sort({ nome: 1 });
   res.json(ops.map(o => ({ _id: o._id, nome: o.nome, reparti: o.reparti })));
+});
+
+// GET /api/public/squadra — "La nostra squadra": operatori attivi e visibili
+// sul sito con foto e descrizione pubblica
+router.get('/squadra', async (_req, res) => {
+  const ops = await Operator.find({ attivo: true, mostraSito: { $ne: false } })
+    .select('nome reparti descrizione foto')
+    .sort({ ordine: 1, nome: 1 });
+  res.json(ops.map(o => ({
+    _id: o._id,
+    nome: o.nome,
+    reparti: o.reparti,
+    descrizione: o.descrizione,
+    foto: o.foto?.dati ? `data:${o.foto.tipo};base64,${o.foto.dati}` : '',
+  })));
 });
 
 // GET /api/public/slots?serviceId=&data=&operatorId=
@@ -26,7 +60,10 @@ router.get('/operatori', async (req, res) => {
 // un operatore del reparto del servizio (restituisce anche chi è libero).
 router.get('/slots', async (req, res) => {
   const { serviceId, data, operatorId } = req.query as any;
-  const service = await Service.findById(serviceId);
+  if (!serviceId || (serviceId !== 'generico' && !mongoose.isValidObjectId(serviceId)) || (operatorId && !mongoose.isValidObjectId(operatorId))) {
+    return res.status(400).json({ message: 'Servizio e data obbligatori' });
+  }
+  const service = serviceId === 'generico' ? await generico() : await Service.findById(serviceId);
   if (!service || !data) return res.status(400).json({ message: 'Servizio e data obbligatori' });
   const giorno = new Date(`${data}T12:00:00`);
   if (isNaN(giorno.getTime())) return res.status(400).json({ message: 'Data non valida' });
@@ -36,7 +73,7 @@ router.get('/slots', async (req, res) => {
     const o = await Operator.findById(operatorId);
     ops = o && o.attivo ? [o] : [];
   } else {
-    ops = await operatoriReparto(service.reparto);
+    ops = await opsPer(service);
   }
   if (!ops.length) return res.json({ data, slots: [], operatori: [] });
 
@@ -58,11 +95,11 @@ router.get('/slots', async (req, res) => {
 // Se non è scelto l'operatore, assegna il primo libero del reparto.
 router.post('/prenota', async (req, res) => {
   const { serviceId, data, ora, operatorId, firstName, lastName, email, phone, note, consensoPrivacy } = req.body || {};
-  if (!serviceId || !data || !ora || !firstName || !email) {
+  if (!serviceId || (serviceId !== 'generico' && !mongoose.isValidObjectId(serviceId)) || !data || !ora || !firstName || !email) {
     return res.status(400).json({ message: 'Servizio, data, ora, nome ed email obbligatori' });
   }
   if (!consensoPrivacy) return res.status(400).json({ message: 'Serve il consenso privacy per prenotare' });
-  const service = await Service.findById(serviceId);
+  const service = serviceId === 'generico' ? await generico() : await Service.findById(serviceId);
   if (!service || !service.attivo) return res.status(404).json({ message: 'Servizio non disponibile' });
 
   const inizio = new Date(`${data}T${ora}:00`);
@@ -72,13 +109,14 @@ router.post('/prenota', async (req, res) => {
   // Scelta operatore: richiesto oppure primo libero del reparto
   let operatore: any = null;
   if (operatorId) {
+    if (!mongoose.isValidObjectId(operatorId)) return res.status(404).json({ message: 'Operatore non trovato' });
     operatore = await Operator.findById(operatorId);
     if (!operatore) return res.status(404).json({ message: 'Operatore non trovato' });
     if (await operatoreOccupato(operatore._id, inizio, fine)) {
       return res.status(409).json({ message: `${operatore.nome} è già impegnato in quella fascia` });
     }
   } else {
-    const ops = await operatoriReparto(service.reparto);
+    const ops = await opsPer(service);
     for (const o of ops) {
       if (!(await operatoreOccupato(o._id, inizio, fine))) { operatore = o; break; }
     }
@@ -110,6 +148,16 @@ router.post('/prenota', async (req, res) => {
     await client.save();
   }
   const base = process.env.PUBLIC_SITE_URL || 'http://localhost:5173';
+  const linkCartella = `${base}/cartella?t=${client.accessToken}`;
+  const nomeCliente = `${client.firstName} ${client.lastName}`.trim();
+  mailPrenCliente({
+    to: mail, nome: client.firstName, servizio: service.nome, operatore: operatore.nome,
+    data: inizio, fine, prezzoCent: app.prezzo, linkCartella,
+  });
+  mailPrenSalone({
+    cliente: nomeCliente, email: mail, telefono: client.phone || phone || '',
+    servizio: service.nome, operatore: operatore.nome, data: inizio, fine,
+  });
   res.status(201).json({
     prenotazione: {
       id: String(app._id),
@@ -120,7 +168,7 @@ router.post('/prenota', async (req, res) => {
       prezzo: app.prezzo,
       stato: app.stato,
     },
-    linkCartella: `${base}/cartella?t=${client.accessToken}`,
+    linkCartella,
     messaggio: 'Prenotazione registrata. Ti invieremo conferma e promemoria via email.',
   });
 });
@@ -152,7 +200,9 @@ router.post('/cartella/annulla', async (req, res) => {
   if (!client || !client.accessTokenScade || client.accessTokenScade < new Date()) {
     return res.status(401).json({ message: 'Link scaduto' });
   }
-  const app = await Appointment.findOne({ _id: appointmentId, client: client._id });
+  const app = mongoose.isValidObjectId(appointmentId)
+    ? await Appointment.findOne({ _id: appointmentId, client: client._id })
+    : null;
   if (!app) return res.status(404).json({ message: 'Appuntamento non trovato' });
   if (app.data < new Date()) return res.status(400).json({ message: 'Non puoi annullare un appuntamento passato' });
   app.stato = 'annullato';
@@ -161,6 +211,15 @@ router.post('/cartella/annulla', async (req, res) => {
 });
 
 // ── Shop online ──────────────────────────────────────────────────
+
+// GET /api/public/media — posizioni media personalizzate del sito
+// (chiave → url/poster/caption). Il sito unisce con i contenuti di default.
+router.get('/media', async (_req, res) => {
+  const docs = await SiteMedia.find({}).select('key kind url poster caption').lean();
+  const map: Record<string, any> = {};
+  for (const d of docs) map[d.key] = { kind: d.kind, url: d.url, poster: d.poster, caption: d.caption };
+  res.json(map);
+});
 
 // GET /api/public/shop — articoli vendibili online (solo dati vetrina)
 router.get('/shop', async (_req, res) => {
@@ -198,7 +257,7 @@ router.post('/shop/ordine', async (req, res) => {
             : `${esiste.nome} non è vendibile online`), { status: 409 });
       }
       scaricate.push({ productId: p._id, quantita: r.quantita });
-      righeOk.push({ product: p._id, descrizione: p.nome, quantita: r.quantita, prezzoCent: p.prezzoCent });
+      righeOk.push({ product: p._id, descrizione: p.nome, quantita: r.quantita, prezzoCent: p.prezzoCent, prezzoAcquistoCent: p.prezzoAcquistoCent || 0 });
     }
     const mail = String(email).toLowerCase().trim();
     const client = await Client.findOne({ email: mail })
@@ -217,6 +276,26 @@ router.post('/shop/ordine', async (req, res) => {
       totaleCent: righeOk.reduce((s, r) => s + r.prezzoCent * r.quantita, 0),
       note: note || '',
     });
+    const nomeCliente = `${firstName} ${lastName || ''}`.trim();
+    // Link magico cartella — come per le prenotazioni: la cliente rientra con questo
+    if (!client.accessToken || !client.accessTokenScade || client.accessTokenScade < new Date()) {
+      client.accessToken = crypto.randomBytes(24).toString('hex');
+      client.accessTokenScade = new Date(Date.now() + 30 * 24 * 3600 * 1000);
+      await client.save();
+    }
+    const base = process.env.PUBLIC_SITE_URL || 'http://localhost:5173';
+    const linkCartella = `${base}/cartella?t=${client.accessToken}`;
+    const righeMail = order.righe.map(r => ({ descrizione: r.descrizione, quantita: r.quantita, prezzoCent: r.prezzoCent }));
+    mailOrdCliente({
+      to: mail, nome: firstName, numero: order.numero, righe: righeMail,
+      totaleCent: order.totaleCent, consegna: order.consegna, indirizzo: order.indirizzo,
+      linkCartella,
+    });
+    mailOrdSalone({
+      numero: order.numero, cliente: nomeCliente, email: mail, telefono: phone || '',
+      righe: righeMail, totaleCent: order.totaleCent, consegna: order.consegna,
+      indirizzo: order.indirizzo, note: note || '',
+    });
     res.status(201).json({
       ordine: {
         numero: order.numero,
@@ -224,6 +303,7 @@ router.post('/shop/ordine', async (req, res) => {
         consegna: order.consegna,
         stato: order.stato,
       },
+      linkCartella,
       messaggio: order.consegna === 'ritiro'
         ? 'Ordine registrato. Ti avvisiamo quando è pronto per il ritiro in salone.'
         : 'Ordine registrato. Ti contatteremo per concordare la consegna.',
@@ -258,11 +338,11 @@ router.post('/accesso-cartella', async (req, res) => {
   client.accessToken = crypto.randomBytes(24).toString('hex');
   client.accessTokenScade = new Date(Date.now() + 30 * 24 * 3600 * 1000);
   await client.save();
-  // TODO: quando SMTP configurato → inviare il link via email invece di restituirlo
   const base = process.env.PUBLIC_SITE_URL || 'http://localhost:5173';
+  const link = `${base}/cartella?t=${client.accessToken}`;
+  mailLinkCartella(mail, client.firstName, link);
   res.json({
     message: 'Se l\'email corrisponde a una cartella, riceverai il link di accesso.',
-    linkCollaudo: `${base}/cartella?t=${client.accessToken}`,
   });
 });
 

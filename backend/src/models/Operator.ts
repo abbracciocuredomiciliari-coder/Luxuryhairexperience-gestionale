@@ -16,6 +16,14 @@ const operatorSchema = new mongoose.Schema({
   reparti: [{ type: String, enum: ['parrucchiere', 'estetica', 'unghie', 'altro'] }],
   attivo: { type: Boolean, default: true },
   ordine: { type: Number, default: 0 },
+  // Profilo pubblico "La nostra squadra" sul sito
+  descrizione: { type: String, default: '' },        // presentazione / caratteristiche lavorative
+  mostraSito: { type: Boolean, default: true },
+  foto: {
+    dati: { type: String },                          // base64
+    tipo: { type: String },
+    nome: { type: String },
+  },
   // Turni settimanali: indice 0 = domenica … 6 = sabato
   turni: { type: [turnoSchema], default: undefined },
   // Ferie e assenze (giorni interi, YYYY-MM-DD)

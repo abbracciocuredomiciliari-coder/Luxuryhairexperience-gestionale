@@ -18,14 +18,14 @@ router.get('/all', requireAuth, async (_req, res) => {
 });
 
 router.post('/', requireAuth, async (req, res) => {
-  const { nome, reparti, turni } = req.body || {};
+  const { nome, reparti, turni, descrizione, foto, mostraSito } = req.body || {};
   if (!nome) return res.status(400).json({ message: 'Nome obbligatorio' });
-  const o = await Operator.create({ nome, reparti: reparti || [], turni });
+  const o = await Operator.create({ nome, reparti: reparti || [], turni, descrizione, foto, mostraSito });
   res.status(201).json(o);
 });
 
 router.put('/:id', requireAuth, async (req, res) => {
-  const allowed = ['nome', 'reparti', 'attivo', 'ordine', 'turni'];
+  const allowed = ['nome', 'reparti', 'attivo', 'ordine', 'turni', 'descrizione', 'foto', 'mostraSito'];
   const update: any = {};
   allowed.forEach(k => { if (req.body[k] !== undefined) update[k] = req.body[k]; });
   const o = await Operator.findByIdAndUpdate(req.params.id, update, { new: true });
@@ -45,6 +45,14 @@ router.post('/:id/assenze', requireAuth, async (req, res) => {
   o.assenze = [...set].sort();
   await o.save();
   res.json(o);
+});
+
+router.delete('/:id', requireAuth, async (req, res) => {
+  const n = await Appointment.countDocuments({ operator: req.params.id });
+  if (n) return res.status(400).json({ message: `Impossibile eliminare: ha ${n} appuntamenti assegnati. Disattivalo.` });
+  const o = await Operator.findByIdAndDelete(req.params.id);
+  if (!o) return res.status(404).json({ message: 'Operatore non trovato' });
+  res.json({ ok: true });
 });
 
 // Appuntamenti senza operatore assegnato (da distribuire manualmente)

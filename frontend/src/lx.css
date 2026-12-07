@@ -35,3 +35,38 @@
   }
 }
 
+
+/* ── La nostra squadra ── */
+.lx .team-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:22px;margin-top:8px}
+.lx .team-card{background:#fff;border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.lx .team-photo{width:100%;aspect-ratio:4/5;object-fit:cover;display:block}
+.lx .team-photo.placeholder{display:flex;align-items:center;justify-content:center;background:#efe9dd;color:var(--gold);font:64px/1 var(--serif)}
+.lx .team-info{padding:16px 18px 20px}
+.lx .team-info strong{font-family:var(--serif);font-size:19px;font-weight:400;display:block}
+.lx .team-info p{font-size:12.5px;color:var(--muted);margin-top:8px;line-height:1.55}
+.lx .team-reparti{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.lx .team-reparti span{font-size:9px;letter-spacing:1.5px;text-transform:uppercase;border:1px solid var(--line);border-radius:20px;padding:3px 9px;color:var(--muted)}
+.lx .team-banner{width:100%;max-height:480px;object-fit:cover;border-radius:14px;margin-bottom:26px}
+
+
+/* Pulsante Chiama */
+.lx .callfab{position:fixed;right:22px;bottom:22px;z-index:40;display:flex;flex-direction:column;align-items:flex-end;gap:12px}
+.lx .callfab>button{width:56px;height:56px;border-radius:50%;border:0;background:linear-gradient(135deg,#c8ab72,#a9874e);color:#fff;font-size:24px;box-shadow:0 10px 26px rgba(0,0,0,.28);transition:transform .2s,background .2s}
+.lx .callfab>button:hover{transform:scale(1.07);background:linear-gradient(135deg,#d6bb82,#b79556)}
+.lx .callfab>button.on{background:#555;font-size:18px}
+.lx .wafab{width:56px;height:56px;border-radius:50%;background:#25d366;display:flex;align-items:center;justify-content:center;box-shadow:0 10px 26px rgba(0,0,0,.28);transition:transform .2s,background .2s}
+.lx .wafab:hover{transform:scale(1.07);background:#2ce074}
+.lx .callfab-menu{position:absolute;bottom:calc(100% - 56px);right:0;background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:0 18px 50px rgba(0,0,0,.22);overflow:hidden;min-width:200px}
+.lx .callfab-menu a{display:block;padding:13px 18px;line-height:1.35}
+.lx .callfab-menu a:hover{background:#f4efe5}
+.lx .callfab-menu a+a{border-top:1px solid var(--line)}
+.lx .callfab-menu b{display:block;font-size:10px;letter-spacing:1.5px;text-transform:uppercase;color:var(--muted)}
+.lx .callfab-menu span{font-size:16px;font-family:var(--serif)}
+.lx .visit-phones{display:flex;flex-wrap:wrap;gap:12px;margin:18px 0 6px}
+.lx .visit-phones a{border:1px solid var(--ink);border-radius:30px;padding:11px 20px;font-size:13px;transition:background .2s,color .2s}
+.lx .visit-phones a:hover{background:var(--ink);color:#fff}
+.lx .visit-phones b{font-family:var(--serif);font-size:15px;margin-left:6px}
+@media(max-width:760px){.lx .callfab{right:14px;bottom:76px}.lx .callfab>button,.lx .wafab{width:50px;height:50px;font-size:21px}
+.lx .button{font-size:16px;padding:19px 26px;gap:22px}
+.lx .button span{font-size:21px}
+.lx .small-button{font-size:13px;padding:14px 18px}}

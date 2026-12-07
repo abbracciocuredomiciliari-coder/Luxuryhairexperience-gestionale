@@ -11,4 +11,20 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
+// Token scaduto/non valido → logout pulito e ritorno al login
+api.interceptors.response.use(
+  res => res,
+  err => {
+    const url = String(err?.config?.url || '');
+    if (err?.response?.status === 401 && localStorage.getItem('lux_token')
+        && !url.startsWith('/public')
+        && !window.location.pathname.endsWith('/login')) {
+      localStorage.removeItem('lux_token');
+      localStorage.removeItem('lux_user');
+      window.location.href = '/gestionale/login';
+    }
+    return Promise.reject(err);
+  },
+);
+
 export default api;

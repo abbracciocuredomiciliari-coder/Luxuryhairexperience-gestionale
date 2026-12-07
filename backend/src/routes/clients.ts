@@ -2,6 +2,8 @@ import { Router } from 'express';
 import crypto from 'crypto';
 import Client from '../models/Client';
 import Appointment from '../models/Appointment';
+import Order from '../models/Order';
+import Consultation from '../models/Consultation';
 import { requireAuth } from '../middleware/auth';
 
 const router = Router();
@@ -67,9 +69,25 @@ router.post('/:id/link-accesso', async (req, res) => {
   res.json({ link: `${base}/cartella?t=${c.accessToken}`, scade: c.accessTokenScade });
 });
 
+// DELETE /api/clients/:id — elimina la cartella solo se non ha record collegati.
+// Con appuntamenti/ordini/consulenze lo storico si perderebbe o resterebbe orfano:
+// prima si annullano/eliminano i record, poi la cartella.
 router.delete('/:id', async (req, res) => {
-  await Client.findByIdAndDelete(req.params.id);
-  res.json({ message: 'Eliminata' });
+  const id = req.params.id;
+  const [nApp, nOrd, nCons] = await Promise.all([
+    Appointment.countDocuments({ client: id }),
+    Order.countDocuments({ client: id }),
+    Consultation.countDocuments({ client: id }),
+  ]);
+  const parti: string[] = [];
+  if (nApp) parti.push(`${nApp} appuntamenti`);
+  if (nOrd) parti.push(`${nOrd} ordini`);
+  if (nCons) parti.push(`${nCons} consulenze armocromia`);
+  if (parti.length) {
+    return res.status(409).json({ message: `Impossibile eliminare: la cartella ha ${parti.join(' e ')}. Eliminali prima da Agenda/Ordini/Armocromia.` });
+  }
+  await Client.findByIdAndDelete(id);
+  res.json({ message: 'Cartella eliminata' });
 });
 
 export default router;

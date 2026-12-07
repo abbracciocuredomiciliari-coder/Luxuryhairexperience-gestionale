@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import express from 'express';
+import path from 'path';
 import cors from 'cors';
 import { connectDB } from './config/db';
 import authRoutes from './routes/auth';
@@ -17,6 +18,10 @@ import consultationRoutes from './routes/consultations';
 import commercialistaRoutes from './routes/commercialista';
 import backupRoutes from './routes/backup';
 import luxRoutes from './routes/lux';
+import printerRoutes from './routes/printer';
+import mediaRoutes from './routes/media';
+import salonRoutes from './routes/salon';
+import notificationRoutes from './routes/notifications';
 
 const app = express();
 const PORT = Number(process.env.PORT || 4100);
@@ -36,12 +41,17 @@ app.use('/api/operators', operatorRoutes);
 app.use('/api/products', productRoutes);
 app.use('/api/cash', cashRoutes);
 app.use('/api/sales', salesRoutes);
+app.use('/api/printer', printerRoutes);
 app.use('/api/orders', orderRoutes);
 app.use('/api/suppliers', supplierRoutes);
 app.use('/api/consultations', consultationRoutes);
 app.use('/api/commercialista', commercialistaRoutes);
 app.use('/api/backup', backupRoutes);
 app.use('/api/lux', luxRoutes);
+app.use('/api/media', mediaRoutes);
+app.use('/api/salon', salonRoutes);
+app.use('/api/notifications', notificationRoutes);
+app.use('/uploads', express.static(path.join(__dirname, '..', 'uploads')));
 
 connectDB()
   .then(() => app.listen(PORT, () => console.log(`API Luxury Gestionale su porta ${PORT}`)))

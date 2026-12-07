@@ -40,10 +40,15 @@ export default function LuxAssistant({ pubblica = false }: { pubblica?: boolean 
   });
   const [listening, setListening] = useState(false);
   const [micConsent, setMicConsent] = useState(false);
+  const [hiddenLux, setHiddenLux] = useState(() => {
+    try { return localStorage.getItem('lux-hidden') === '1'; } catch { return false; }
+  });
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const recognitionRef = useRef<any>(null);
   const voiceRef = useRef(voice);
   const sendRef = useRef<(t?: string) => void>(() => {});
+  const handsFreeRef = useRef(false);                    // dialogo a voce continuo
+  const startMicRef = useRef<() => void>(() => {});
 
   const endpoint = pubblica ? '/lux/public-chat' : '/lux/chat';
   const suggested = pubblica ? SUGGESTED_PUB : SUGGESTED_STAFF;
@@ -70,13 +75,27 @@ export default function LuxAssistant({ pubblica = false }: { pubblica?: boolean 
   const speak = (t: string) => {
     if (!voiceRef.current || !('speechSynthesis' in window) || listening) return;
     stopSpeech();
-    const u = new SpeechSynthesisUtterance(t.replace(/✦/g, '').slice(0, 600));
+    // TTS pulito: niente markdown (**, *, #), niente simboli — legge solo parole e numeri
+    const parlato = t
+      .replace(/[*_`#~]{1,}/g, ' ')
+      .replace(/€\s*(\d+[.,]?\d*)/g, '$1 euro')
+      .replace(/[✦→·•]/g, ' ')
+      .replace(/\s{2,}/g, ' ')
+      .slice(0, 600);
+    const u = new SpeechSynthesisUtterance(parlato);
     u.lang = 'it-IT';
     const v = speechSynthesis.getVoices().filter(x => x.lang.startsWith('it'));
     if (v.length) u.voice = v.find(x => /elsa|alice|federica|female/i.test(x.name)) || v[0];
     u.rate = .96; u.pitch = 1.05;
     u.onstart = () => { document.body.classList.add('speaking'); setState('Ti sto parlando…'); };
-    u.onend = u.onerror = () => { document.body.classList.remove('speaking'); setState(pubblica ? 'La tua beauty concierge' : 'Assistente del gestionale'); };
+    u.onend = u.onerror = () => {
+      document.body.classList.remove('speaking');
+      setState(pubblica ? 'La tua beauty concierge' : 'Assistente del gestionale');
+      // Dialogo a mani libere: finita la risposta, LUX torna in ascolto da sola
+      if (handsFreeRef.current) setTimeout(() => {
+        if (handsFreeRef.current && !recognitionRef.current) startMicRef.current();
+      }, 700);
+    };
     speechSynthesis.speak(u);
   };
 
@@ -88,6 +107,7 @@ export default function LuxAssistant({ pubblica = false }: { pubblica?: boolean 
   const send = async (t?: string) => {
     const q = (t ?? text).trim();
     if (!q || busy) return;
+    if (t === undefined) handsFreeRef.current = false; // tocco/tastiera → niente riascolto automatico
     // Richiesta look/foto → si apre il percorso foto (come nella demo)
     if (pubblica && /foto|selfie|look/i.test(q) && !/senza foto|dimmi|racconta|spiega/i.test(q)) { setText(''); openPhoto(); return; }
     stopSpeech();
@@ -110,22 +130,31 @@ export default function LuxAssistant({ pubblica = false }: { pubblica?: boolean 
   const startMic = () => {
     const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
     if (!SR) { setVStatus('Il microfono vocale non è supportato qui. Scrivi la tua domanda.'); return; }
-    if (listening) { recognitionRef.current?.stop(); return; }
+    if (listening) { handsFreeRef.current = false; recognitionRef.current?.stop(); return; }
     stopSpeech();
     const rec = new SR();
     recognitionRef.current = rec;
     rec.lang = 'it-IT'; rec.continuous = false; rec.interimResults = false;
     rec.onstart = () => { setListening(true); document.body.classList.add('listening'); setVStatus('Ti ascolto… premi il microfono per fermare.'); setState('Ti ascolto…'); };
-    rec.onresult = (e: any) => { setListening(false); sendRef.current(e.results[0][0].transcript); };
+    rec.onresult = (e: any) => {
+      setListening(false);
+      const tr = String(e.results[0][0].transcript || '');
+      // anti-eco: ignora se il microfono ha captato la voce di LUX stessa
+      const lastReply = [...msgs].reverse().find(m => m.role === 'assistant')?.content || '';
+      if (tr.length > 3 && lastReply.toLowerCase().includes(tr.toLowerCase())) return;
+      handsFreeRef.current = true; // parlato → resta in modalità dialogo a voce
+      sendRef.current(tr);
+    };
     rec.onerror = (e: any) => setVStatus(e.error === 'not-allowed' ? 'Microfono non autorizzato. Puoi continuare scrivendo.' : e.error === 'no-speech' ? 'Non ho sentito parole. Riprova o scrivi.' : 'Riconoscimento vocale non disponibile. Puoi usare la chat.');
-    rec.onend = () => { setListening(false); document.body.classList.remove('listening'); setState(pubblica ? 'La tua beauty concierge' : 'Assistente del gestionale'); };
+    rec.onend = () => { recognitionRef.current = null; setListening(false); document.body.classList.remove('listening'); setState(pubblica ? 'La tua beauty concierge' : 'Assistente del gestionale'); };
     try { rec.start(); } catch { setVStatus('Non riesco ad avviare il microfono. Prova a scrivere.'); }
   };
+  startMicRef.current = startMic;
 
   const setVStatus = (t: string) => { const el = document.getElementById('voiceStatus'); if (el) el.textContent = t; };
 
   const micClick = () => {
-    if (listening) { recognitionRef.current?.stop(); return; }
+    if (listening) { handsFreeRef.current = false; recognitionRef.current?.stop(); return; }
     if (!micConsent) { (document.getElementById('micDialog') as HTMLDialogElement)?.showModal(); return; }
     startMic();
   };
@@ -137,11 +166,25 @@ export default function LuxAssistant({ pubblica = false }: { pubblica?: boolean 
     speak(pubblica ? 'Piacere, sono Lux, la tua beauty concierge. Dimmi pure.' : 'Ciao, sono Lux. Dimmi cosa ti serve nel gestionale.');
   };
   const closeChat = () => {
+    handsFreeRef.current = false;
     setOpen(false);
     document.body.classList.remove('lux-chat-open');
     document.getElementById('mascotOpen')?.setAttribute('aria-expanded', 'false');
     stopSpeech();
     recognitionRef.current?.abort();
+  };
+
+  // Nascondi/mostra LUX: la mascotte sparisce del tutto, resta una micro-pillola per riaprirla
+  const hideLux = () => {
+    try { localStorage.setItem('lux-hidden', '1'); } catch { /* noop */ }
+    handsFreeRef.current = false;
+    setHiddenLux(true); setOpen(false);
+    document.body.classList.remove('lux-chat-open');
+    stopSpeech(); recognitionRef.current?.abort();
+  };
+  const showLux = () => {
+    try { localStorage.setItem('lux-hidden', '0'); } catch { /* noop */ }
+    setHiddenLux(false);
   };
 
   // Gestionale: mascotte 3D ferma in basso a destra (senza girovagare)
@@ -227,13 +270,15 @@ export default function LuxAssistant({ pubblica = false }: { pubblica?: boolean 
   if (!pubblica) {
     return (
       <>
-        <div id="luxMascot">
+        <div id="luxMascot" hidden={hiddenLux}>
           <button id="mascotOpen" onClick={openChat} aria-label="Apri la chat con LUX" aria-expanded={open} title="Tocca LUX per parlare">
             <canvas id="lux3d" aria-hidden="true"></canvas>
             <span id="lux3dFallback" aria-hidden="true">✦</span>
           </button>
           <button id="luxGreeting" className="lux-greeting" type="button" hidden={open} onClick={openChat}>Sono LUX</button>
+          <button id="luxHide" type="button" onClick={hideLux} aria-label="Nascondi LUX" title="Nascondi LUX">×</button>
         </div>
+        {hiddenLux && <button className="lux-reopen" type="button" onClick={showLux}>✦ LUX</button>}
         {open && (
           <div className="lux-panel" role="dialog" aria-label="Assistente LUX">
             <div className="lux-head">
@@ -274,13 +319,15 @@ export default function LuxAssistant({ pubblica = false }: { pubblica?: boolean 
   /* ── Variante pubblica: mascotte 3D + chat concierge completa ── */
   return (
     <>
-      <div id="luxMascot">
+      <div id="luxMascot" hidden={hiddenLux}>
         <button id="mascotOpen" onClick={openChat} aria-label="Apri la chat con LUX" aria-expanded="false" aria-controls="assistant" title="Tocca LUX per parlare">
           <canvas id="lux3d" aria-hidden="true"></canvas>
           <span id="lux3dFallback" aria-hidden="true">✦</span>
         </button>
         <button id="luxGreeting" className="lux-greeting" type="button" hidden={open} onClick={openChat}>Sono LUX</button>
+        <button id="luxHide" type="button" onClick={hideLux} aria-label="Nascondi LUX" title="Nascondi LUX">×</button>
       </div>
+      {hiddenLux && <button className="lux-reopen" type="button" onClick={showLux}>✦ LUX</button>}
 
       <aside id="assistant" className="assistant" aria-label="Chat con LUX" hidden={!open}>
         <header className="chat-header">

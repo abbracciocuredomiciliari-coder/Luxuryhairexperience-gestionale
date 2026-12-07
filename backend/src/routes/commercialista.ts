@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import CashMovement from '../models/CashMovement';
 import Sale from '../models/Sale';
+import Order from '../models/Order';
 import Product from '../models/Product';
 import SupplierInvoice from '../models/SupplierInvoice';
 import CashClosure from '../models/CashClosure';
@@ -46,6 +47,17 @@ router.get('/riepilogo', async (req, res) => {
   const vendite = await Sale.find(salesQ);
   const venditeSenzaRif = vendite.filter(v => !v.rifFiscale?.numero).length;
 
+  // ── IVA: debito su vendite (banco + sito), credito su fatture fornitori ──
+  // Prezzi sono IVA 22% inclusa → scorporo: quota = tot − tot/1.22
+  const scorporo = (tot: number) => tot - Math.round(tot / 1.22);
+  const ivaVenditeCent = vendite.reduce((s, v: any) =>
+    s + (v.ivaCent ?? v.righe.reduce((x: number, r: any) => x + scorporo(r.prezzoCent * r.quantita), 0)), 0);
+  const ordiniQ: any = Object.keys(dataQ).length ? { createdAt: dataQ, stato: { $ne: 'annullato' } } : { stato: { $ne: 'annullato' } };
+  const ordini = await Order.find(ordiniQ).select('totaleCent').lean();
+  const ivaOrdiniCent = ordini.reduce((s: number, o: any) => s + scorporo(o.totaleCent), 0);
+  const ivaFattureCent = fatture.reduce((s, f) => s + (f.ivaCent || 0), 0);
+  const ivaDebitoCent = ivaVenditeCent + ivaOrdiniCent;
+
   const chiusure = await CashClosure.find(Object.keys(dataQ).length ? { giorno: dataQ } : {}).sort({ giorno: -1 });
 
   res.json({
@@ -62,6 +74,12 @@ router.get('/riepilogo', async (req, res) => {
       pagatoCent: f.pagatoCent, residuoCent: f.totaleCent - f.pagatoCent,
       stato: f.stato, allegato: !!f.allegato?.dati,
     })),
+    iva: {
+      debitoVenditeCent: ivaVenditeCent,
+      debitoOrdiniCent: ivaOrdiniCent,
+      creditoFattureCent: ivaFattureCent,
+      daVersareCent: ivaDebitoCent - ivaFattureCent,
+    },
     controlli: {
       fattureSenzaAllegato: fattureMancanti,
       fattureNonPagate: fattureNonPagate.length,
@@ -95,9 +113,10 @@ router.get('/csv', async (req, res) => {
       .join('\n');
   } else if (tipo === 'vendite') {
     const vendite = await Sale.find(Object.keys(dataQ).length ? { createdAt: dataQ } : {}).populate('client', 'firstName lastName').sort({ numero: 1 });
-    csv = ['numero;data;totale;metodo;rif_fiscale_numero;rif_fiscale_data;stornata;note']
-      .concat(vendite.map(v => [v.numero, v.createdAt.toISOString().slice(0, 10),
-        (v.totaleCent / 100).toFixed(2), v.metodo, esc(v.rifFiscale?.numero || ''), v.rifFiscale?.data || '',
+    csv = ['numero;data;totale;di_cui_iva;metodo;rif_fiscale_numero;rif_fiscale_data;stornata;note']
+      .concat(vendite.map((v: any) => [v.numero, v.createdAt.toISOString().slice(0, 10),
+        (v.totaleCent / 100).toFixed(2), ((v.ivaCent ?? (v.totaleCent - Math.round(v.totaleCent / 1.22))) / 100).toFixed(2),
+        v.metodo, esc(v.rifFiscale?.numero || ''), v.rifFiscale?.data || '',
         v.stornata ? 'si' : 'no', esc(v.note || '')].join(';')))
       .join('\n');
   } else {
@@ -124,6 +143,11 @@ td,th{border:1px solid #bbb;padding:6px 8px;font-size:13px;text-align:left}th{ba
 <table><tr><th></th><th>Importo</th></tr><tr><td>Entrate</td><td>${euro(d.entrateCent)}</td></tr>
 <tr><td>Uscite</td><td>${euro(d.usciteCent)}</td></tr><tr><td><b>Saldo</b></td><td><b>${euro(d.saldoCent)}</b></td></tr>
 <tr><td>Valore scorte (prezzo vendita)</td><td>${euro(d.valoreScorteCent)}</td></tr></table>
+<h2>IVA del periodo</h2><table><tr><th>Voce</th><th>Importo</th></tr>
+<tr><td>IVA a debito — vendite banco</td><td>${euro(d.iva?.debitoVenditeCent || 0)}</td></tr>
+<tr><td>IVA a debito — ordini sito</td><td>${euro(d.iva?.debitoOrdiniCent || 0)}</td></tr>
+<tr><td>IVA a credito — fatture fornitori</td><td>${euro(d.iva?.creditoFattureCent || 0)}</td></tr>
+<tr><td><b>IVA da versare (indicativa)</b></td><td><b>${euro(d.iva?.daVersareCent || 0)}</b></td></tr></table>
 <h2>Per metodo</h2><table><tr><th>Metodo</th><th>Saldo</th></tr>
 ${Object.entries(d.perMetodo || {}).map(([m, v]: any) => `<tr><td>${m}</td><td>${euro(v)}</td></tr>`).join('')}</table>
 <h2>Fatture fornitori</h2><table><tr><th>Fornitore</th><th>N.</th><th>Data doc.</th><th>Totale</th><th>Residuo</th><th>Stato</th></tr>

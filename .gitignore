@@ -6,3 +6,10 @@ dist/
 *.local
 .DS_Store
 Thumbs.db
+# Ponte stampante: il config reale contiene il token — versione di esempio committata
+stampante-rt/config.txt
+stampante-rt.zip
+# Artefatti deploy e utility locali
+deploy-pkg.tar.gz
+dump-migration/
+nul
