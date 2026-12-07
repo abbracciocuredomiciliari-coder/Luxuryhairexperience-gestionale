@@ -1,0 +1,7 @@
+# Configurazione ponte stampante fiscale — compila e salva come config.txt
+# IP della Epson FP-81 II RT (lo stampi con: spegni, tieni premuto avanzamento carta, riaccendi)
+PRINTER=http://192.168.1.100
+# Server del gestionale (non toccare)
+SERVER=https://www.luxuryhairexperience.it
+# Token ponte (lo trovi nel file .env del server, voce PRINTER_TOKEN)
+TOKEN=

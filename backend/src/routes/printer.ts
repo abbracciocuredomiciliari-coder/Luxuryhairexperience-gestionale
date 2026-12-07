@@ -1,4 +1,7 @@
 import { Router } from 'express';
+import fs from 'fs';
+import path from 'path';
+import AdmZip from 'adm-zip';
 import Sale from '../models/Sale';
 import PrintJob from '../models/PrintJob';
 import { requireAuth } from '../middleware/auth';
@@ -74,6 +77,31 @@ router.post('/:id/report', agente, async (req, res) => {
   }
   await j.save();
   res.json(j);
+});
+
+// GET /api/printer/agent?key=TOKEN — scarica stampante-rt.zip (agente per il PC del
+// negozio). Il config dentro lo zip è già compilato con server + token: resta solo l'IP.
+router.get('/agent', (req, res) => {
+  if (!TOKEN || req.query.key !== TOKEN) return res.status(401).send('Link non valido');
+  const dir = [path.join(__dirname, 'agent'), path.join(__dirname, '..', '..', 'src', 'agent')]
+    .find(d => fs.existsSync(path.join(d, 'stampante.ps1')));
+  if (!dir) return res.status(500).send('File agente mancanti sul server');
+  const site = (process.env.PUBLIC_SITE_URL || 'https://www.luxuryhairexperience.it').replace(/\/$/, '');
+  const config = [
+    '# Configurazione ponte stampante fiscale — compila PRINTER e salva',
+    '# IP della Epson FP-81 II RT (lo stampi con: spegni, tieni premuto avanzamento carta, riaccendi)',
+    'PRINTER=http://192.168.1.???',
+    '# Server del gestionale (non toccare)',
+    `SERVER=${site}`,
+    '# Token ponte (già compilato, non toccare)',
+    `TOKEN=${TOKEN}`,
+  ].join('\r\n');
+  const zip = new AdmZip();
+  zip.addLocalFile(path.join(dir, 'stampante.ps1'), 'stampante-rt');
+  zip.addLocalFile(path.join(dir, 'AVVIA-STAMPANTE.bat'), 'stampante-rt');
+  zip.addFile('stampante-rt/config.txt', Buffer.from(config, 'utf8'));
+  res.set({ 'Content-Type': 'application/zip', 'Content-Disposition': 'attachment; filename="stampante-rt.zip"' });
+  res.send(zip.toBuffer());
 });
 
 export default router;
