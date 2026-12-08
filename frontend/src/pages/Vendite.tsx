@@ -19,6 +19,8 @@ export default function Vendite() {
   const [scanMsg, setScanMsg] = useState('');
   const [scontrino, setScontrino] = useState(true);   // manda lo scontrino fiscale alla RT
   const [msg, setMsg] = useState('');                  // conferma operazioni (scontrino in coda ecc.)
+  const [libDesc, setLibDesc] = useState('');          // vendita libera (tipo tastierino cassa)
+  const [libPrezzo, setLibPrezzo] = useState('');
 
   const carica = () => {
     api.get('/sales').then(r => setVendite(r.data || []));
@@ -52,6 +54,15 @@ export default function Vendite() {
       setScanMsg(`${p.nome} — ${euro(p.prezzoCent)} · disp. ${p.giacenza}`);
       setScan('');
     } catch { setScanMsg(`Codice ${code} non trovato in boutique`); }
+  };
+
+  // Voce libera: come il tastierino della cassa — descrizione + importo per merce
+  // non in catalogo. Finisce nello scontrino RT e in cassa, senza scarico giacenza.
+  const aggiungiLibera = () => {
+    const p = Math.round(parseFloat(libPrezzo.replace(',', '.')) * 100);
+    if (!libDesc.trim() || !(p > 0)) return;
+    setRighe([...righe, { tipo: 'libera', rifId: null, descrizione: libDesc.trim(), reparto: 'generico', quantita: 1, prezzoCent: p, prezzoListino: p, scontoPerc: 0, prezzoAcquistoCent: 0 }]);
+    setLibDesc(''); setLibPrezzo('');
   };
 
   // Sconto % sulla riga: ricalcola il prezzo dal listino
@@ -133,6 +144,16 @@ export default function Vendite() {
               autoFocus style={{ flex: 1, minWidth: 240 }} />
             <button className="btn alt sm" onClick={scansione} disabled={!scan.trim()}>Aggiungi</button>
             {scanMsg && <span className="muted small">{scanMsg}</span>}
+          </div>
+          <div className="row mb wrap" style={{ gap: 10 }}>
+            <input placeholder="Voce libera (es. Servizio extra, Acconto…)" value={libDesc}
+              onChange={e => setLibDesc(e.target.value)} style={{ flex: 2, minWidth: 200 }}
+              onKeyDown={e => e.key === 'Enter' && aggiungiLibera()} />
+            <input placeholder="Importo €" value={libPrezzo} inputMode="decimal"
+              onChange={e => setLibPrezzo(e.target.value)} style={{ width: 110 }}
+              onKeyDown={e => e.key === 'Enter' && aggiungiLibera()} />
+            <button className="btn alt sm" onClick={aggiungiLibera} disabled={!libDesc.trim() || !libPrezzo.trim()}>＋ Voce libera</button>
+            <span className="muted small">come il tastierino della cassa: per merce/servizi non in catalogo</span>
           </div>
           <div className="vendita-grid">
             <div>

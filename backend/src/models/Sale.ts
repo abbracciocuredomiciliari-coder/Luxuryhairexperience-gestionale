@@ -4,7 +4,7 @@ import mongoose from 'mongoose';
 // L'incasso collegato è un CashMovement automatico — non registrare due volte.
 // Il documento fiscale (RT) resta separato: qui solo riferimento e stato emissione.
 const rigaSchema = new mongoose.Schema({
-  tipo: { type: String, enum: ['servizio', 'prodotto', 'appuntamento'], required: true },
+  tipo: { type: String, enum: ['servizio', 'prodotto', 'appuntamento', 'libera'], required: true },
   rifId: { type: mongoose.Schema.Types.ObjectId },   // Service | Product | Appointment
   descrizione: { type: String, required: true },
   reparto: { type: String, default: 'altro' },
