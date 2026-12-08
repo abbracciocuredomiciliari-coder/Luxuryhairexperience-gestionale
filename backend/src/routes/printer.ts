@@ -20,6 +20,8 @@ router.post('/enqueue', requireAuth, async (req, res) => {
   const sale = await Sale.findById(req.body?.saleId);
   if (!sale) return res.status(404).json({ message: 'Vendita non trovata' });
   if (sale.stornata) return res.status(400).json({ message: 'Vendita stornata' });
+  if (sale.rifFiscale?.stato === 'emesso')
+    return res.status(400).json({ message: `Scontrino già emesso (n. ${sale.rifFiscale.numero || '?'}) — niente duplicati` });
   // Un solo job attivo per vendita: niente doppi scontrini
   const esiste = await PrintJob.findOne({ sale: sale._id, stato: { $in: ['coda', 'inviato', 'stampato'] } });
   if (esiste) return res.json(esiste);
