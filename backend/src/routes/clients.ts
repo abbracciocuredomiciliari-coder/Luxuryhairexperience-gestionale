@@ -36,11 +36,13 @@ router.get('/:id', async (req, res) => {
 // POST /api/clients — nuova cartella manuale
 router.post('/', async (req, res) => {
   const { firstName, lastName, email, phone, notes, consensoPrivacy } = req.body || {};
-  if (!firstName || !email) return res.status(400).json({ message: 'Nome ed email obbligatori' });
-  const exists = await Client.findOne({ email: String(email).toLowerCase() });
-  if (exists) return res.status(409).json({ message: 'Esiste già una cartella con questa email', clientId: exists._id });
+  if (!firstName) return res.status(400).json({ message: 'Nome obbligatorio' });
+  if (email) {
+    const exists = await Client.findOne({ email: String(email).toLowerCase() });
+    if (exists) return res.status(409).json({ message: 'Esiste già una cartella con questa email', clientId: exists._id });
+  }
   const c = await Client.create({
-    firstName, lastName, email: String(email).toLowerCase(), phone, notes,
+    firstName, lastName, email: String(email || '').toLowerCase(), phone, notes,
     consensoPrivacy: !!consensoPrivacy, consensoPrivacyIl: consensoPrivacy ? new Date() : undefined,
   });
   res.status(201).json(c);

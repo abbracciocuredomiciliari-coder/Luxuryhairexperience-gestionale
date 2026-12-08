@@ -4,7 +4,7 @@ import mongoose from 'mongoose';
 // dalla durata del servizio. Stato: prenotato → confermato → completato / annullato.
 const appointmentSchema = new mongoose.Schema({
   client: { type: mongoose.Schema.Types.ObjectId, ref: 'Client', required: true },
-  service: { type: mongoose.Schema.Types.ObjectId, ref: 'Service', required: true },
+  service: { type: mongoose.Schema.Types.ObjectId, ref: 'Service' }, // opzionale: si decide in negozio
   operator: { type: mongoose.Schema.Types.ObjectId, ref: 'Operator' },  // assegnazione reale
   reparto: { type: String, enum: ['parrucchiere', 'estetica', 'unghie', 'altro'], default: 'parrucchiere' },
   operatore: { type: String, default: '' },         // nome libero se senza operatore schedulato

@@ -40,14 +40,16 @@ router.get('/today', async (_req, res) => {
 // Se è indicato operator, controllo conflitto sull'intero intervallo.
 router.post('/', async (req, res) => {
   const { clientId, serviceId, data, ora, operatorId, reparto, note, prezzo } = req.body || {};
-  if (!clientId || !serviceId || !data || !ora) {
-    return res.status(400).json({ message: 'Cliente, servizio, data e ora obbligatori' });
+  if (!clientId || !data || !ora) {
+    return res.status(400).json({ message: 'Cliente, data e ora obbligatori' });
   }
-  const service = await Service.findById(serviceId);
+  // Servizio opzionale: prenotazioni telefoniche — il servizio si sceglie in negozio
+  const service = serviceId ? await Service.findById(serviceId) : null;
   const client = await Client.findById(clientId);
-  if (!service || !client) return res.status(404).json({ message: 'Cliente o servizio non trovato' });
+  if (serviceId && !service) return res.status(404).json({ message: 'Servizio non trovato' });
+  if (!client) return res.status(404).json({ message: 'Cliente non trovato' });
   const inizio = new Date(`${data}T${ora}:00`);
-  const fine = new Date(inizio.getTime() + service.durataMinuti * 60000);
+  const fine = new Date(inizio.getTime() + (service?.durataMinuti || 60) * 60000);
 
   let operatorDoc = null;
   if (operatorId) {
@@ -59,12 +61,12 @@ router.post('/', async (req, res) => {
     }
   }
   const app = await Appointment.create({
-    client: clientId, service: serviceId,
+    client: clientId, service: service?._id,
     operator: operatorId || undefined,
-    reparto: reparto || service.reparto,
+    reparto: reparto || service?.reparto || 'parrucchiere',
     operatore: operatorDoc ? '' : (req.body.operatore || ''),
     note, data: inizio, fine, origine: 'interno',
-    prezzo: prezzo ?? service.prezzo,
+    prezzo: prezzo ?? service?.prezzo ?? 0,
   });
   res.status(201).json(await app.populate(POPULATE));
 });

@@ -27,6 +27,8 @@ export default function Agenda() {
   const [form, setForm] = useState(false);
   const [nuovo, setNuovo] = useState({ clientId: '', serviceId: '', operatorId: '', data: dstr(new Date()), ora: '', note: '' });
   const [cercaCli, setCercaCli] = useState('');
+  const [nuovoCli, setNuovoCli] = useState({ firstName: '', lastName: '', phone: '' });
+  const [cliForm, setCliForm] = useState(false);
   const [slots, setSlots] = useState<{ ora: string; libera: boolean }[]>([]);
   const [err, setErr] = useState('');
 
@@ -59,6 +61,18 @@ export default function Agenda() {
   const opsReparto = operatori.filter(o => o.attivo && (!servizioScelto || o.reparti?.includes(servizioScelto.reparto)));
   const clientiFiltrati = clienti.filter(c => !cercaCli || `${c.firstName} ${c.lastName} ${c.email}`.toLowerCase().includes(cercaCli.toLowerCase()));
   const delGiorno = (g: Date | string) => appuntamenti.filter(a => dstr(new Date(a.data)) === (typeof g === 'string' ? g : dstr(g)));
+
+  // Cliente veloce al telefono: basta il nome, email/telefono se ce li danno
+  const creaCliente = async () => {
+    if (!nuovoCli.firstName.trim()) return;
+    try {
+      const { data: c } = await api.post('/clients', { firstName: nuovoCli.firstName.trim(), lastName: nuovoCli.lastName.trim(), phone: nuovoCli.phone.trim() });
+      setClienti([c, ...clienti]);
+      setNuovo({ ...nuovo, clientId: c._id });
+      setNuovoCli({ firstName: '', lastName: '', phone: '' });
+      setCliForm(false); setErr('');
+    } catch (e: any) { setErr(e?.response?.data?.message || 'Errore creazione cliente'); }
+  };
 
   const crea = async () => {
     setErr('');
@@ -119,15 +133,26 @@ export default function Agenda() {
           {err && <div className="err mb">{err}</div>}
           <div className="formgrid">
             <div className="field wide">
-              <span>Cliente</span>
-              <input placeholder="Cerca nome o email…" value={cercaCli} onChange={e => setCercaCli(e.target.value)} />
-              <select required value={nuovo.clientId} onChange={e => setNuovo({ ...nuovo, clientId: e.target.value })} size={4} style={{ height: 'auto' }}>
-                {clientiFiltrati.slice(0, 30).map(c => <option key={c._id} value={c._id}>{c.firstName} {c.lastName} — {c.email}</option>)}
+              <span>Cliente *</span>
+              <div className="row" style={{ gap: 8 }}>
+                <input placeholder="Cerca nome o email…" value={cercaCli} onChange={e => setCercaCli(e.target.value)} style={{ flex: 1 }} />
+                <button type="button" className="btn alt sm" onClick={() => setCliForm(v => !v)}>{cliForm ? 'chiudi' : '＋ nuovo'}</button>
+              </div>
+              {cliForm && (
+                <div className="row wrap" style={{ gap: 8, margin: '8px 0' }}>
+                  <input placeholder="Nome *" value={nuovoCli.firstName} onChange={e => setNuovoCli({ ...nuovoCli, firstName: e.target.value })} style={{ minWidth: 120 }} />
+                  <input placeholder="Cognome" value={nuovoCli.lastName} onChange={e => setNuovoCli({ ...nuovoCli, lastName: e.target.value })} style={{ minWidth: 120 }} />
+                  <input placeholder="Telefono (se ce lo lascia)" value={nuovoCli.phone} onChange={e => setNuovoCli({ ...nuovoCli, phone: e.target.value })} style={{ minWidth: 140 }} />
+                  <button type="button" className="btn sm" onClick={creaCliente} disabled={!nuovoCli.firstName.trim()}>Crea e seleziona</button>
+                </div>
+              )}
+              <select value={nuovo.clientId} onChange={e => setNuovo({ ...nuovo, clientId: e.target.value })} size={4} style={{ height: 'auto' }}>
+                {clientiFiltrati.slice(0, 30).map(c => <option key={c._id} value={c._id}>{c.firstName} {c.lastName}{c.email ? ` — ${c.email}` : ''}{c.phone ? ` · ${c.phone}` : ''}</option>)}
               </select>
             </div>
             <div className="field"><span>Servizio</span>
               <select value={nuovo.serviceId} onChange={e => setNuovo({ ...nuovo, serviceId: e.target.value, operatorId: '', ora: '' })}>
-                <option value="">— scegli —</option>
+                <option value="">— si decide in negozio —</option>
                 {servizi.filter(s => s.attivo).map(s => <option key={s._id} value={s._id}>{s.nome} ({s.reparto} · {s.durataMinuti}′)</option>)}
               </select>
             </div>
@@ -143,8 +168,8 @@ export default function Agenda() {
             <div className="field"><span>Ora inizio</span>
               <input type="time" value={nuovo.ora} onChange={e => setNuovo({ ...nuovo, ora: e.target.value })} list="slot-op" />
             </div>
-            <div className="field wide"><span>Note</span>
-              <input value={nuovo.note} onChange={e => setNuovo({ ...nuovo, note: e.target.value })} />
+            <div className="field wide"><span>Note / servizio richiesto</span>
+              <input placeholder="Es. taglio + colpo di sole — se non ha scelto dal listino" value={nuovo.note} onChange={e => setNuovo({ ...nuovo, note: e.target.value })} />
             </div>
           </div>
           {slots.length > 0 && (
@@ -155,7 +180,7 @@ export default function Agenda() {
               ))}
             </div>
           )}
-          <div className="mt"><button className="btn" onClick={crea} disabled={!nuovo.clientId || !nuovo.serviceId || !nuovo.data || !nuovo.ora}>Registra in agenda</button></div>
+          <div className="mt"><button className="btn" onClick={crea} disabled={!nuovo.clientId || !nuovo.data || !nuovo.ora}>Registra in agenda</button></div>
         </div>
       )}
 
@@ -169,7 +194,7 @@ export default function Agenda() {
                 <div key={a._id} className={`appt ${TAG[a.stato]?.c || ''}`} onClick={() => setSel(a)}>
                   <b>{fmtOra(a.data)}–{fmtOra(a.fine)}</b>
                   {a.client?.firstName} {a.client?.lastName}
-                  <small>{a.service?.nome}</small>
+                  <small>{a.service?.nome || a.note || 'Da definire'}</small>
                 </div>
               ))}
             </div>
@@ -180,7 +205,7 @@ export default function Agenda() {
               <div key={a._id} className={`appt ${TAG[a.stato]?.c || ''}`} onClick={() => setSel(a)}>
                 <b>{fmtOra(a.data)}</b>
                 {a.client?.firstName} {a.client?.lastName}
-                <small>{a.service?.nome}</small>
+                <small>{a.service?.nome || a.note || 'Da definire'}</small>
               </div>
             ))}
           </div>
@@ -198,7 +223,7 @@ export default function Agenda() {
                 <div key={a._id} className={`appt ${TAG[a.stato]?.c || ''}`} onClick={() => setSel(a)}>
                   <b>{fmtOra(a.data)} {a.operator?.nome || '?'}</b>
                   {a.client?.firstName}
-                  <small>{a.service?.nome}</small>
+                  <small>{a.service?.nome || a.note || 'Da definire'}</small>
                 </div>
               ))}
             </div>
@@ -213,10 +238,23 @@ export default function Agenda() {
             <button className="btn alt sm" onClick={() => setSel(null)}>✕ Chiudi</button>
           </div>
           <p className="small">
-            {sel.service?.nome} · {fmtOra(sel.data)}–{fmtOra(sel.fine)} · € {Number(sel.prezzo ?? sel.service?.prezzo).toFixed(2)}
+            {sel.service?.nome || 'Servizio da definire in negozio'} · {fmtOra(sel.data)}–{fmtOra(sel.fine)}{sel.service || sel.prezzo ? ` · € ${Number(sel.prezzo ?? sel.service?.prezzo).toFixed(2)}` : ''}
             <br />Operatore: {sel.operator?.nome || 'da assegnare'} · reparto {sel.reparto} · origine {sel.origine}
             {sel.note && <><br />Note: {sel.note}</>}
           </p>
+          {!sel.service && (
+            <div className="row mb">
+              <span className="small muted">Abbina il servizio scelto in negozio:</span>
+              <select defaultValue="" onChange={async e => {
+                if (!e.target.value) return;
+                try { await api.patch(`/appointments/${sel._id}`, { serviceId: e.target.value }); carica(); setSel(null); }
+                catch (ex: any) { setErr(ex?.response?.data?.message || 'Errore'); }
+              }}>
+                <option value="">— scegli servizio —</option>
+                {servizi.filter(s => s.attivo).map(s => <option key={s._id} value={s._id}>{s.nome} · € {s.prezzo}</option>)}
+              </select>
+            </div>
+          )}
           <div className="row">
             <span className={`tag ${TAG[sel.stato]?.c || ''}`}>{TAG[sel.stato]?.t || sel.stato}</span>
             {sel.stato === 'prenotato' && <button className="btn sm" onClick={() => setStato(sel, 'confermato')}>Conferma</button>}

@@ -6,7 +6,7 @@ import mongoose from 'mongoose';
 const clientSchema = new mongoose.Schema({
   firstName: { type: String, required: true, trim: true },
   lastName: { type: String, default: '', trim: true },
-  email: { type: String, required: true, lowercase: true, trim: true, index: true },
+  email: { type: String, default: '', lowercase: true, trim: true, index: true }, // opzionale: prenotazioni telefoniche spesso senza
   phone: { type: String, default: '', trim: true },
   birthDate: { type: Date },
   notes: { type: String, default: '' },
