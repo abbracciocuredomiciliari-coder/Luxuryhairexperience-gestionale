@@ -181,6 +181,20 @@ export default function Home() {
 
         <div className="ribbon" aria-label="Le nostre attività"><span>HAIR ATELIER</span><i>✦</i><span>ARMOCROMIA</span><i>✦</i><span>FASHION BOUTIQUE</span><i>✦</i><span>VIA APPIA NUOVA 287 · ROMA</span></div>
 
+        {/* PROMO NATALE — valida fino alla Befana */}
+        <section className="promo-natale" aria-label="Promozione di Natale">
+          <div className="promo-inner">
+            <p className="promo-eyebrow">🎄 Il nostro regalo di Natale — fino alla Befana</p>
+            <h2>Prezzi speciali su tutti i servizi di bellezza</h2>
+            <div className="promo-cards">
+              <Link className="promo-card" to="/prenota?servizio=botox"><span className="promo-tag">PROMO ESCLUSIVA</span><strong>BOTOX HAIR + PIEGA</strong><span className="promo-price">36€</span></Link>
+              <Link className="promo-card" to="/prenota?servizio=rebonding"><span className="promo-tag">ESCLUSIVA LUXURY</span><strong>REBONDING HAIR + piega</strong><span className="promo-price">32€</span></Link>
+              <div className="promo-card"><span className="promo-tag">IN NEGOZIO</span><strong>ABBIGLIAMENTO</strong><span className="promo-price">−10%</span></div>
+            </div>
+            <p className="promo-note">📅 A dicembre aperti <b>tutti i giorni, anche la domenica!</b> — Prenota online o al 351 417 5117</p>
+          </div>
+        </section>
+
         {/* SERVIZI */}
         <section className="section intro" id="capelli">
           <div className="section-head">

@@ -7,6 +7,7 @@ const serviceSchema = new mongoose.Schema({
   reparto: { type: String, enum: ['parrucchiere', 'estetica', 'unghie', 'abbigliamento', 'altro'], default: 'parrucchiere' },
   durataMinuti: { type: Number, required: true, default: 60 },
   prezzo: { type: Number, required: true, default: 0 },
+  prezzoDa: { type: Boolean, default: false },       // prezzo indicativo "da €X" (valutato in salone)
   descrizione: { type: String, default: '' },
   attivo: { type: Boolean, default: true },
   interno: { type: Boolean, default: false },      // servizi di sistema (es. Prenotazione libera): mai in listino

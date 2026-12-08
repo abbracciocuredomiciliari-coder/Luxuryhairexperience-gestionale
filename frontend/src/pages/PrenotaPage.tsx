@@ -79,6 +79,7 @@ export default function PrenotaPage() {
       <div className="site-hero">
         <h1>Prenota il tuo appuntamento</h1>
         <p>Scegli il servizio, il giorno e l'orario: la prenotazione entra direttamente nell'agenda del salone. Con la tua email accedi anche alla tua cartella personale.</p>
+        <div className="promo-banner">🎄 <b>Regalo di Natale:</b> prezzi speciali su tutti i servizi fino alla Befana · <b>BOTOX HAIR + PIEGA a 36€</b> · Rebonding a 32€ · −10% abbigliamento in negozio · a dicembre aperti anche la domenica!</div>
         <div className="step-pills">
           {STEPS.map((s, i) => <span key={s} className={`pill ${step > i + 1 || step === i + 1 ? 'done' : ''}`}>{i + 1} · {s}</span>)}
         </div>
@@ -94,7 +95,7 @@ export default function PrenotaPage() {
                   <small>{s.categoria}</small>
                   <strong>{s.nome}</strong>
                   {s.descrizione && <p className="small" style={{ margin: '6px 0 0' }}>{s.descrizione}</p>}
-                  <div className="prezzo">€ {Number(s.prezzo).toFixed(2)} <small style={{ fontWeight: 400, color: 'var(--muted)' }}>· {s.durataMinuti} min</small></div>
+                  <div className="prezzo">{s.prezzo > 0 ? <>{s.prezzoDa ? 'da ' : ''}€ {Number(s.prezzo).toFixed(2)}</> : 'su consulenza'} <small style={{ fontWeight: 400, color: 'var(--muted)' }}>· {s.durataMinuti} min</small></div>
                 </div>
               ))}
             </div>
@@ -109,7 +110,7 @@ export default function PrenotaPage() {
 
         {step === 2 && servizio && (
           <div className="mPanel fade-in">
-            <h3>{servizio.nome} · {servizio.durataMinuti} minuti · {servizio._id === 'generico' ? 'prezzo da concordare' : `€ ${Number(servizio.prezzo).toFixed(2)}`}</h3>
+            <h3>{servizio.nome} · {servizio.durataMinuti} minuti · {servizio._id === 'generico' || !servizio.prezzo ? 'prezzo da concordare' : `${servizio.prezzoDa ? 'da ' : ''}€ ${Number(servizio.prezzo).toFixed(2)}`}</h3>
             <div className="formgrid">
               <div className="field"><span>Giorno</span>
                 <input type="date" min={dstr(new Date())} value={data} onChange={e => setData(e.target.value)} />
