@@ -50,6 +50,7 @@ export default function LuxAssistant({ pubblica = false }: { pubblica?: boolean 
   const handsFreeRef = useRef(false);                    // dialogo a voce continuo
   const startMicRef = useRef<() => void>(() => {});
   const speechUnlocked = useRef(false);                  // TTS sbloccato da un tocco (iOS/Android)
+  const speechGen = useRef(0);                           // annulla speak() in sospeso
   const resumeTimer = useRef<any>(null);
 
   const endpoint = pubblica ? '/lux/public-chat' : '/lux/chat';
@@ -95,6 +96,7 @@ export default function LuxAssistant({ pubblica = false }: { pubblica?: boolean 
   }, []);
 
   const stopSpeech = () => {
+    speechGen.current++;
     if ('speechSynthesis' in window) window.speechSynthesis.cancel();
     if (resumeTimer.current) { clearInterval(resumeTimer.current); resumeTimer.current = null; }
     document.body.classList.remove('speaking');
@@ -131,7 +133,17 @@ export default function LuxAssistant({ pubblica = false }: { pubblica?: boolean 
         if (handsFreeRef.current && !recognitionRef.current) startMicRef.current();
       }, 700);
     };
-    speechSynthesis.speak(u);
+    const g = speechGen.current;
+    // iOS scarta speak() chiamato subito dopo cancel(): pausa obbligatoria
+    setTimeout(() => {
+      if (g !== speechGen.current) return;
+      try { speechSynthesis.resume(); speechSynthesis.speak(u); } catch { /* noop */ }
+      // Diagnostica: se dopo 1.5s non sta parlando, è quasi sempre volume/tasto muto
+      setTimeout(() => {
+        if (g === speechGen.current && !speechSynthesis.speaking && !speechSynthesis.pending)
+          setVStatus('Non riesco a parlare: controlla il volume multimediale e il tasto silenzioso del telefono, poi riprova.');
+      }, 1500);
+    }, 90);
   };
 
   const openPhoto = () => {
@@ -142,11 +154,11 @@ export default function LuxAssistant({ pubblica = false }: { pubblica?: boolean 
   const send = async (t?: string) => {
     const q = (t ?? text).trim();
     if (!q || busy) return;
-    unlockSpeech(); // send arriva quasi sempre da un tocco → sblocca la voce per la risposta
     if (t === undefined) handsFreeRef.current = false; // tocco/tastiera → niente riascolto automatico
     // Richiesta look/foto → si apre il percorso foto (come nella demo)
     if (pubblica && /foto|selfie|look/i.test(q) && !/senza foto|dimmi|racconta|spiega/i.test(q)) { setText(''); openPhoto(); return; }
     stopSpeech();
+    unlockSpeech(); // dopo stopSpeech: la frase muta di sblocco non viene cancellata
     setText('');
     const next: Msg[] = [...msgs, { role: 'user', content: q }];
     setMsgs(next);
@@ -190,10 +202,10 @@ export default function LuxAssistant({ pubblica = false }: { pubblica?: boolean 
   const setVStatus = (t: string) => { const el = document.getElementById('voiceStatus'); if (el) el.textContent = t; };
 
   const micClick = () => {
-    unlockSpeech();
     if (listening) { handsFreeRef.current = false; recognitionRef.current?.stop(); return; }
     if (!micConsent) { (document.getElementById('micDialog') as HTMLDialogElement)?.showModal(); return; }
     startMic();
+    unlockSpeech(); // dopo startMic (che fa stopSpeech): sblocca il TTS dentro il tocco
   };
 
   const openChat = () => {
