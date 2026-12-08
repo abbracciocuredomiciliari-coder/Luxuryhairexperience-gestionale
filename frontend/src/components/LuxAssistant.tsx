@@ -49,6 +49,8 @@ export default function LuxAssistant({ pubblica = false }: { pubblica?: boolean 
   const sendRef = useRef<(t?: string) => void>(() => {});
   const handsFreeRef = useRef(false);                    // dialogo a voce continuo
   const startMicRef = useRef<() => void>(() => {});
+  const speechUnlocked = useRef(false);                  // TTS sbloccato da un tocco (iOS/Android)
+  const resumeTimer = useRef<any>(null);
 
   const endpoint = pubblica ? '/lux/public-chat' : '/lux/chat';
   const suggested = pubblica ? SUGGESTED_PUB : SUGGESTED_STAFF;
@@ -66,8 +68,35 @@ export default function LuxAssistant({ pubblica = false }: { pubblica?: boolean 
     if (el) el.innerHTML = `<span class="online-dot"></span> ${t}`;
   };
 
+  // Su smartphone il TTS parte solo dopo un tocco reale dell'utente:
+  // una frase "muta" dentro il gesto sblocca speechSynthesis anche per le
+  // risposte che arrivano dopo (async). Senza questo LUX "parla" ma non si sente.
+  const unlockSpeech = () => {
+    if (!('speechSynthesis' in window)) return;
+    try {
+      speechSynthesis.resume();
+      if (!speechUnlocked.current) {
+        speechUnlocked.current = true;
+        const u = new SpeechSynthesisUtterance(' ');
+        u.volume = 0; u.rate = 2;
+        speechSynthesis.speak(u);
+      }
+      speechSynthesis.getVoices(); // su mobile le voci si caricano in async
+    } catch { /* noop */ }
+  };
+
+  // Precarica le voci appena disponibili (mobile: arrivano con un evento)
+  useEffect(() => {
+    if (!('speechSynthesis' in window)) return;
+    speechSynthesis.getVoices();
+    const h = () => speechSynthesis.getVoices();
+    speechSynthesis.addEventListener?.('voiceschanged', h);
+    return () => speechSynthesis.removeEventListener?.('voiceschanged', h);
+  }, []);
+
   const stopSpeech = () => {
     if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+    if (resumeTimer.current) { clearInterval(resumeTimer.current); resumeTimer.current = null; }
     document.body.classList.remove('speaking');
     setState(pubblica ? 'La tua beauty concierge' : 'Assistente del gestionale');
   };
@@ -87,8 +116,14 @@ export default function LuxAssistant({ pubblica = false }: { pubblica?: boolean 
     const v = speechSynthesis.getVoices().filter(x => x.lang.startsWith('it'));
     if (v.length) u.voice = v.find(x => /elsa|alice|federica|female/i.test(x.name)) || v[0];
     u.rate = .96; u.pitch = 1.05;
-    u.onstart = () => { document.body.classList.add('speaking'); setState('Ti sto parlando…'); };
+    try { speechSynthesis.resume(); } catch { /* noop */ }
+    u.onstart = () => {
+      document.body.classList.add('speaking'); setState('Ti sto parlando…');
+      // Chrome Android: speechSynthesis si "addormenta" dopo ~15s — resume periodico
+      resumeTimer.current = setInterval(() => { try { speechSynthesis.resume(); } catch { /* noop */ } }, 10000);
+    };
     u.onend = u.onerror = () => {
+      if (resumeTimer.current) { clearInterval(resumeTimer.current); resumeTimer.current = null; }
       document.body.classList.remove('speaking');
       setState(pubblica ? 'La tua beauty concierge' : 'Assistente del gestionale');
       // Dialogo a mani libere: finita la risposta, LUX torna in ascolto da sola
@@ -107,6 +142,7 @@ export default function LuxAssistant({ pubblica = false }: { pubblica?: boolean 
   const send = async (t?: string) => {
     const q = (t ?? text).trim();
     if (!q || busy) return;
+    unlockSpeech(); // send arriva quasi sempre da un tocco → sblocca la voce per la risposta
     if (t === undefined) handsFreeRef.current = false; // tocco/tastiera → niente riascolto automatico
     // Richiesta look/foto → si apre il percorso foto (come nella demo)
     if (pubblica && /foto|selfie|look/i.test(q) && !/senza foto|dimmi|racconta|spiega/i.test(q)) { setText(''); openPhoto(); return; }
@@ -154,12 +190,14 @@ export default function LuxAssistant({ pubblica = false }: { pubblica?: boolean 
   const setVStatus = (t: string) => { const el = document.getElementById('voiceStatus'); if (el) el.textContent = t; };
 
   const micClick = () => {
+    unlockSpeech();
     if (listening) { handsFreeRef.current = false; recognitionRef.current?.stop(); return; }
     if (!micConsent) { (document.getElementById('micDialog') as HTMLDialogElement)?.showModal(); return; }
     startMic();
   };
 
   const openChat = () => {
+    unlockSpeech();
     setOpen(true);
     document.body.classList.add('lux-chat-open');
     document.getElementById('mascotOpen')?.setAttribute('aria-expanded', 'true');
