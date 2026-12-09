@@ -185,7 +185,7 @@ export default function Home() {
         <section className="promo-natale" aria-label="Promozione di Natale">
           <div className="promo-inner">
             <p className="promo-eyebrow">🎄 Il nostro regalo di Natale — fino alla Befana</p>
-            <h2>Prezzi speciali su tutti i servizi di bellezza</h2>
+            <h2>Offerte speciali e −10% sull'abbigliamento in negozio</h2>
             <div className="promo-cards">
               <Link className="promo-card" to="/prenota?servizio=botox"><span className="promo-tag">PROMO ESCLUSIVA</span><strong>BOTOX HAIR + PIEGA</strong><span className="promo-price">36€</span></Link>
               <Link className="promo-card" to="/prenota?servizio=rebonding"><span className="promo-tag">ESCLUSIVA LUXURY</span><strong>REBONDING HAIR + piega</strong><span className="promo-price">32€</span></Link>
