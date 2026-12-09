@@ -59,6 +59,7 @@ export default function Vendite() {
   const [selLib, setSelLib] = useState('');           // prezzo manuale per "su consulenza"
   const [posGruppo, setPosGruppo] = useState('donna'); // macro-categoria parrucchiere
   const [padOpen, setPadOpen] = useState(false);       // tastierino cassa libera
+  const [scanOpen, setScanOpen] = useState(false);     // campo ricerca/scansione articolo
 
   const apriSel = (tipo: 'prodotto' | 'servizio', item: any) => {
     setSel({ tipo, item });
@@ -233,12 +234,17 @@ export default function Vendite() {
 
           {posTab === 'prodotti' && (
             <>
-              <div className="row mb wrap" style={{ gap: 10 }}>
-                <input placeholder="🔫 Scansiona o digita il codice articolo + Invio" value={scan}
-                  onChange={e => setScan(e.target.value)} onKeyDown={e => e.key === 'Enter' && scansione()}
-                  autoFocus style={{ flex: 1, minWidth: 240 }} />
-                <button className="btn alt sm" onClick={scansione} disabled={!scan.trim()}>Cerca articolo</button>
-              </div>
+              {!scanOpen && <button className="btn alt" style={{ marginBottom: 10 }} onClick={() => setScanOpen(true)}>🔫 SCANSIONA / DIGITA CODICE ARTICOLO</button>}
+              {scanOpen && (
+                <div className="row mb wrap" style={{ gap: 10 }}>
+                  <input placeholder="Scrivi il codice o spara con la pistola + Invio" value={scan}
+                    onChange={e => setScan(e.target.value)} onKeyDown={e => e.key === 'Enter' && scansione()}
+                    autoFocus style={{ flex: 1, minWidth: 240 }} />
+                  <button className="btn" onClick={scansione} disabled={!scan.trim()}>Cerca articolo</button>
+                  <button className="linkbtn" onClick={() => { setScanOpen(false); setScan(''); }}>Chiudi</button>
+                  {scanMsg && <span className="muted small">{scanMsg}</span>}
+                </div>
+              )}
               {!padOpen && <button className="btn alt" style={{ marginBottom: 10 }} onClick={() => setPadOpen(true)}>💶 CASSA LIBERA — importo manuale</button>}
               {padOpen && (
                 <div className="mb" style={{ background: 'rgba(38,56,47,.06)', border: '1px solid #d8d2c4', borderRadius: 14, padding: 14, maxWidth: 340 }}>
