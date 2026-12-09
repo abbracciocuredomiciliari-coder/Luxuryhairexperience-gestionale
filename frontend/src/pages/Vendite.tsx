@@ -22,6 +22,8 @@ export default function Vendite() {
   const [libDesc, setLibDesc] = useState('');          // vendita libera (tipo tastierino cassa)
   const [libPrezzo, setLibPrezzo] = useState('');
   const [posTab, setPosTab] = useState<'servizi' | 'prodotti'>('servizi'); // cassa touchscreen
+  const [scGlobale, setScGlobale] = useState(false);   // sconto su tutto lo scontrino (opzionale)
+  const [scPerc, setScPerc] = useState(10);            // default 10% quando lo attivi
 
   const carica = () => {
     api.get('/sales').then(r => setVendite(r.data || []));
@@ -33,17 +35,24 @@ export default function Vendite() {
     api.get('/services/all').then(r => setServizi((r.data || []).filter((s: any) => s.attivo)));
   }, []);
 
-  // Promo Natale: −10% abbigliamento preapplicato sulle righe boutique fino alla
-  // Befana (6 gennaio), poi si disattiva da sola. Sempre modificabile sulla riga.
-  const SCONTO_ABBIGL = new Date() < new Date('2026-01-07') ? 10 : 0;
-
   const aggiungi = (tipo: 'prodotto' | 'servizio', item: any) => {
     const desc = item.nome;
     const listino = tipo === 'prodotto' ? item.prezzoCent : Math.round(item.prezzo * 100);
     const reparto = tipo === 'prodotto' ? 'abbigliamento' : item.reparto;
-    const scontoPerc = tipo === 'prodotto' ? SCONTO_ABBIGL : 0;
+    const scontoPerc = scGlobale ? scPerc : 0;
     const prezzoCent = Math.round(listino * (100 - scontoPerc) / 100);
     setRighe([...righe, { tipo, rifId: item._id, descrizione: desc, reparto, quantita: 1, prezzoCent, prezzoListino: listino, scontoPerc, prezzoAcquistoCent: tipo === 'prodotto' ? (item.prezzoAcquistoCent || 0) : 0 }]);
+  };
+
+  // Sconto globale: spunta → si applica a tutte le righe; togli → torna il listino
+  const applicaSconto = (on: boolean, perc = scPerc) => {
+    setScGlobale(on);
+    setRighe(prev => prev.map(x => ({ ...x, scontoPerc: on ? perc : 0, prezzoCent: on ? Math.round(x.prezzoListino * (100 - perc) / 100) : x.prezzoListino })));
+  };
+  const cambiaPerc = (v: number) => {
+    const p = Math.min(90, Math.max(0, v));
+    setScPerc(p);
+    if (scGlobale) applicaSconto(true, p);
   };
 
   // Lettore barcode: aggiunge l'articolo alla vendita e mostra il prezzo
@@ -167,7 +176,10 @@ export default function Vendite() {
             <button className={posTab === 'servizi' ? 'on' : ''} onClick={() => setPosTab('servizi')}>💇 Prestazioni</button>
             <button className={posTab === 'prodotti' ? 'on' : ''} onClick={() => setPosTab('prodotti')}>🛍 Boutique</button>
           </div>
-          {SCONTO_ABBIGL > 0 && <p className="muted small" style={{ margin: '2px 0 8px' }}>🎄 Promo Natale attiva: −{SCONTO_ABBIGL}% abbigliamento già applicato sulle righe boutique (modificabile)</p>}
+          <div className="row mb" style={{ gap: 8 }}>
+            <label className="checkrow"><input type="checkbox" checked={scGlobale} onChange={e => applicaSconto(e.target.checked)} /> <b>Sconto su tutto</b></label>
+            <input type="number" min={0} max={90} value={scPerc} onChange={e => cambiaPerc(Number(e.target.value) || 0)} style={{ width: 64, textAlign: 'right' }} disabled={!scGlobale} /> <span className="muted">%</span>
+          </div>
           {posTab === 'servizi' && (
             <div className="pos-scroll">
               {[...servizi.reduce((m: Map<string, any[]>, s: any) => {
