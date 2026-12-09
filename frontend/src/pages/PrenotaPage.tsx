@@ -23,6 +23,17 @@ export default function PrenotaPage() {
   // Accesso cartella via email
   const [accessoEmail, setAccessoEmail] = useState('');
   const [accessoMsg, setAccessoMsg] = useState('');
+  const [grp, setGrp] = useState('');
+
+  const GRUPPI = [
+    { key: 'donna', label: '👩 Donna', re: /donna|colore|schiar|trattament|extension|estetic/i },
+    { key: 'uomo', label: '👨 Uomo & Barba', re: /uomo|barba/i },
+    { key: 'bambini', label: '🧒 Bambini', re: /bambin/i },
+    { key: 'offerte', label: '🎁 Offerte & Pacchetti', re: /promo|offerta|natale|pacchett/i },
+  ];
+  const gruppoDi = (s: any) => GRUPPI.find(g => g.re.test(s.categoria || ''))?.key || 'altri';
+  const gruppiVisibili = [...GRUPPI, { key: 'altri', label: '➕ Altri servizi', re: /$/ }]
+    .filter(g => servizi.some(s => gruppoDi(s) === g.key));
 
   const [searchParams] = useSearchParams();
   const servizioParam = searchParams.get('servizio');
@@ -88,8 +99,24 @@ export default function PrenotaPage() {
       <div className="site-wrap" style={{ maxWidth: 860 }}>
         {step === 1 && (
           <div className="fade-in">
-            <div className="servizi-grid">
-              {servizi.map(s => (
+            {!grp && (
+              <div className="servizi-grid gruppi">
+                {gruppiVisibili.map(g => (
+                  <div key={g.key} className="servizio-card gruppo" onClick={() => setGrp(g.key)}>
+                    <strong style={{ fontSize: '1.15em' }}>{g.label}</strong>
+                    <p className="small" style={{ margin: '6px 0 0' }}>{servizi.filter(s => gruppoDi(s) === g.key).length} servizi →</p>
+                  </div>
+                ))}
+              </div>
+            )}
+            {grp && (
+              <>
+                <div className="row between" style={{ marginBottom: 14 }}>
+                  <button className="linkbtn" onClick={() => setGrp('')}>← tutte le categorie</button>
+                  <h3 style={{ margin: 0 }}>{gruppiVisibili.find(g => g.key === grp)?.label}</h3>
+                </div>
+                <div className="servizi-grid">
+                  {servizi.filter(s => gruppoDi(s) === grp).map(s => (
                 <div key={s._id} className={`servizio-card ${servizio?._id === s._id ? 'sel' : ''}`}
                   onClick={() => { setServizio(s); setStep(2); }}>
                   <small>{s.categoria}</small>
@@ -97,8 +124,10 @@ export default function PrenotaPage() {
                   {s.descrizione && <p className="small" style={{ margin: '6px 0 0' }}>{s.descrizione}</p>}
                   <div className="prezzo">{s.prezzo > 0 ? <>{s.prezzoDa ? 'da ' : ''}€ {Number(s.prezzo).toFixed(2)}</> : 'su consulenza'} <small style={{ fontWeight: 400, color: 'var(--muted)' }}>· {s.durataMinuti} min</small></div>
                 </div>
-              ))}
-            </div>
+                  ))}
+                </div>
+              </>
+            )}
             <div style={{ marginTop: 24, textAlign: 'center' }}>
               <button className="btn prenota-generico"
                 onClick={() => { setServizio({ _id: 'generico', nome: 'Appuntamento', categoria: 'Generale', durataMinuti: 60, prezzo: 0 }); setStep(2); }}>

@@ -16,6 +16,8 @@ export default function Ordini() {
   const [cliente, setCliente] = useState('');
   const [righe, setRighe] = useState<any[]>([]);
   const [err, setErr] = useState('');
+  const [grp, setGrp] = useState('');
+  const [cerca, setCerca] = useState('');
 
   const carica = () => api.get('/orders').then(r => setOrdini(r.data || []));
   useEffect(() => {
@@ -25,6 +27,12 @@ export default function Ordini() {
 
   const aggiungi = (p: any) => setRighe([...righe, { product: p._id, descrizione: p.nome, quantita: 1, prezzoCent: p.prezzoCent }]);
   const totale = righe.reduce((s, r) => s + r.prezzoCent * r.quantita, 0);
+
+  const categorie = [...new Set(prodotti.map(p => p.categoria || 'Boutique'))];
+  const lista = prodotti.filter(p => cerca
+    ? p.nome.toLowerCase().includes(cerca.toLowerCase()) || (p.codiceBarra || '').includes(cerca)
+    : !grp || (p.categoria || 'Boutique') === grp);
+  useEffect(() => { if (!grp && categorie.length) setGrp(categorie[0]); }, [prodotti]);
 
   const crea = async () => {
     setErr('');
@@ -57,13 +65,21 @@ export default function Ordini() {
           <h3>Nuovo ordine</h3>
           <div className="field"><span>Cliente (nome libero o cartella)</span>
             <input value={cliente} onChange={e => setCliente(e.target.value)} placeholder="Nome cliente" /></div>
-          <div className="picklist mt">
-            {prodotti.map(p => (
-              <button key={p._id} className="pick" onClick={() => aggiungi(p)} disabled={p.giacenza <= 0}>
-                {p.nome} <small>{euro(p.prezzoCent)} · disp. {p.giacenza}</small>
-              </button>
+          <div className="pos-tabs mt">
+            {categorie.map(c => (
+              <button key={c} className={grp === c && !cerca ? 'on' : ''} onClick={() => { setGrp(c); setCerca(''); }}>{c}</button>
             ))}
           </div>
+          <div className="field"><span>Cerca articolo</span>
+            <input value={cerca} onChange={e => setCerca(e.target.value)} placeholder="Nome o codice articolo… (cerca in tutte le categorie)" /></div>
+          <div className="pos-scroll mt"><div className="pos-grid">
+            {lista.map(p => (
+              <button key={p._id} className="pos-tile" onClick={() => aggiungi(p)} disabled={p.giacenza <= 0}>
+                <b>{p.nome}</b><span>{euro(p.prezzoCent)} · disp. {p.giacenza}</span>
+              </button>
+            ))}
+            {!lista.length && <p className="muted">Nessun articolo{cerca ? ` per "${cerca}"` : ' in questa categoria'}.</p>}
+          </div></div>
           {righe.length > 0 && (
             <>
               <table className="tbl mt">
