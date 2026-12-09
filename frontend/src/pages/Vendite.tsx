@@ -40,15 +40,6 @@ export default function Vendite() {
     api.get('/services/all').then(r => setServizi((r.data || []).filter((s: any) => s.attivo)));
   }, []);
 
-  const aggiungi = (tipo: 'prodotto' | 'servizio', item: any) => {
-    const desc = item.nome;
-    const listino = tipo === 'prodotto' ? item.prezzoCent : Math.round(item.prezzo * 100);
-    const reparto = tipo === 'prodotto' ? 'abbigliamento' : item.reparto;
-    const scontoPerc = scGlobale ? scPerc : 0;
-    const prezzoCent = Math.round(listino * (100 - scontoPerc) / 100);
-    setRighe([...righe, { tipo, rifId: item._id, descrizione: desc, reparto, quantita: 1, prezzoCent, prezzoListino: listino, scontoPerc, prezzoAcquistoCent: tipo === 'prodotto' ? (item.prezzoAcquistoCent || 0) : 0 }]);
-  };
-
   // Sconto globale: spunta → si applica a tutte le righe; togli → torna il listino
   const applicaSconto = (on: boolean, perc = scPerc) => {
     setScGlobale(on);
@@ -60,9 +51,25 @@ export default function Vendite() {
     if (scGlobale) applicaSconto(true, p);
   };
 
-  const [sel, setSel] = useState<any | null>(null);   // articolo appena scansionato, in attesa
-  const [selOn, setSelOn] = useState(false);        // sconto su quell'articolo
-  const [selPerc, setSelPerc] = useState(10);       // % sconto (default 10)
+  // Selezione in attesa: articolo scansionato O servizio toccato → il pannello
+  // mostra prezzo, sconto on/off e %, poi AGGIUNGI conferma la riga.
+  const [sel, setSel] = useState<{ tipo: 'prodotto' | 'servizio'; item: any } | null>(null);
+  const [selOn, setSelOn] = useState(false);
+  const [selPerc, setSelPerc] = useState(10);
+  const [selLib, setSelLib] = useState('');           // prezzo manuale per "su consulenza"
+  const [posGruppo, setPosGruppo] = useState('donna'); // macro-categoria parrucchiere
+  const [padOpen, setPadOpen] = useState(false);       // tastierino cassa libera
+
+  const apriSel = (tipo: 'prodotto' | 'servizio', item: any) => {
+    setSel({ tipo, item });
+    setSelOn(scGlobale);
+    setSelPerc(scGlobale ? scPerc : 10);
+    setSelLib('');
+  };
+
+  const selListino = sel ? (sel.tipo === 'prodotto' ? sel.item.prezzoCent : Math.round((sel.item.prezzo || 0) * 100)) : 0;
+  const selBase = selListino || Math.round(parseFloat(selLib.replace(',', '.')) * 100) || 0;
+  const selPrezzo = sel ? Math.round(selBase * (100 - (selOn ? selPerc : 0)) / 100) : 0;
 
   // Lettore barcode: mostra il pannello articolo (prezzo + sconto) prima di aggiungere
   const scansione = async () => {
@@ -72,35 +79,50 @@ export default function Vendite() {
     try {
       const { data: p } = await api.get(`/products/barcode/${code}`);
       setForm(true);
-      setSel(p);
-      setSelOn(scGlobale);
-      setSelPerc(scGlobale ? scPerc : 10);
-      setScanMsg('');
+      setPosTab('prodotti');
+      apriSel('prodotto', p);
       setScan('');
     } catch { setScanMsg(`Codice ${code} non trovato in boutique`); }
   };
 
-  const selPrezzo = sel ? Math.round(sel.prezzoCent * (100 - (selOn ? selPerc : 0)) / 100) : 0;
-
   const confermaSel = () => {
-    if (!sel) return;
+    if (!sel || selBase <= 0) return;
     const perc = selOn ? selPerc : 0;
+    const item = sel.item;
     // stesso articolo già in vendita → +1 quantità invece di riga doppia
-    const i = righe.findIndex(r => r.rifId === sel._id);
+    const i = righe.findIndex(r => r.rifId === item._id);
     if (i >= 0) setRighe(righe.map((x, j) => j === i ? { ...x, quantita: x.quantita + 1 } : x));
-    else setRighe([...righe, { tipo: 'prodotto', rifId: sel._id, descrizione: sel.nome, reparto: 'abbigliamento', quantita: 1, prezzoCent: selPrezzo, prezzoListino: sel.prezzoCent, scontoPerc: perc, prezzoAcquistoCent: sel.prezzoAcquistoCent || 0 }]);
-    setScanMsg(`${sel.nome} — ${euro(selPrezzo)}`);
+    else setRighe([...righe, {
+      tipo: sel.tipo, rifId: item._id, descrizione: item.nome,
+      reparto: sel.tipo === 'prodotto' ? 'abbigliamento' : (item.reparto || 'parrucchiere'),
+      quantita: 1, prezzoCent: selPrezzo, prezzoListino: selBase, scontoPerc: perc,
+      prezzoAcquistoCent: sel.tipo === 'prodotto' ? (item.prezzoAcquistoCent || 0) : 0,
+    }]);
+    setScanMsg(`${item.nome} — ${euro(selPrezzo)}`);
     setSel(null);
   };
 
-  // Voce libera: come il tastierino della cassa — descrizione + importo per merce
-  // non in catalogo. Finisce nello scontrino RT e in cassa, senza scarico giacenza.
+  // Voce libera con tastierino: descrizione + importo per merce non in catalogo.
+  // Finisce nello scontrino RT e in cassa, senza scarico giacenza.
+  const digLib = (d: string) => setLibPrezzo(p => d === '.' ? (p.includes('.') ? p : p + '.') : (p + d).slice(0, 9));
   const aggiungiLibera = () => {
     const p = Math.round(parseFloat(libPrezzo.replace(',', '.')) * 100);
     if (!libDesc.trim() || !(p > 0)) return;
     setRighe([...righe, { tipo: 'libera', rifId: null, descrizione: libDesc.trim(), reparto: 'generico', quantita: 1, prezzoCent: p, prezzoListino: p, scontoPerc: 0, prezzoAcquistoCent: 0 }]);
-    setLibDesc(''); setLibPrezzo('');
+    setLibDesc(''); setLibPrezzo(''); setPadOpen(false);
   };
+
+  // Macro-gruppi parrucchiere: menu principale invece di tante tile sparse
+  const GRUPPI = [
+    { key: 'donna', label: '👩 DONNA', re: /donna|colore|schiar|trattament|extension|estetic/i },
+    { key: 'uomo', label: '👨 UOMO & BARBA', re: /uomo|barba/i },
+    { key: 'bambini', label: '🧒 BAMBINI', re: /bambin/i },
+    { key: 'offerte', label: '🎁 PACCHETTI OFFERTE', re: /promo|offerta|natale|pacchett/i },
+  ];
+  const gruppoDi = (s: any) => GRUPPI.find(g => g.re.test(s.categoria || ''))?.key || 'altri';
+  const gruppiConServizi = [...GRUPPI, { key: 'altri', label: '➕ ALTRI SERVIZI', re: /$/ }]
+    .filter(g => servizi.some(s => gruppoDi(s) === g.key));
+  const serviziGruppo = servizi.filter(s => gruppoDi(s) === posGruppo);
 
   // Sconto % sulla riga: ricalcola il prezzo dal listino
   const setSconto = (i: number, perc: number) => {
@@ -180,20 +202,82 @@ export default function Vendite() {
       {form && (
         <div className="mPanel">
           <h3>Nuova vendita</h3>
-          <div className="row mb wrap" style={{ gap: 10 }}>
-            <input placeholder="🔫 Scansiona barcode (o digita + Invio)" value={scan}
-              onChange={e => setScan(e.target.value)} onKeyDown={e => e.key === 'Enter' && scansione()}
-              autoFocus style={{ flex: 1, minWidth: 240 }} />
-            <button className="btn alt sm" onClick={scansione} disabled={!scan.trim()}>Cerca</button>
-            {scanMsg && <span className="muted small">{scanMsg}</span>}
+          {/* Cassa touchscreen: tocco → pannello prezzo/sconto → in scontrino → paga → RT */}
+          <div className="pos-tabs">
+            <button className={posTab === 'servizi' ? 'on' : ''} onClick={() => setPosTab('servizi')}>💇 Parrucchiere</button>
+            <button className={posTab === 'prodotti' ? 'on' : ''} onClick={() => setPosTab('prodotti')}>🛍 Boutique</button>
           </div>
-          {/* Articolo scansionato: pannello grande con prezzo e sconto prima di aggiungere */}
+          <div className="row mb" style={{ gap: 8 }}>
+            <label className="checkrow"><input type="checkbox" checked={scGlobale} onChange={e => applicaSconto(e.target.checked)} /> <b>Sconto su tutto</b></label>
+            <input type="number" min={0} max={90} value={scPerc} onChange={e => cambiaPerc(Number(e.target.value) || 0)} style={{ width: 64, textAlign: 'right' }} disabled={!scGlobale} /> <span className="muted">%</span>
+          </div>
+
+          {posTab === 'servizi' && (
+            <>
+              {/* Menu principale: solo le 4-5 categorie, poi le voci del gruppo */}
+              <div className="pos-tabs">
+                {gruppiConServizi.map(g => (
+                  <button key={g.key} className={posGruppo === g.key ? 'on' : ''} onClick={() => setPosGruppo(g.key)}>{g.label}</button>
+                ))}
+              </div>
+              <div className="pos-scroll"><div className="pos-grid">
+                {serviziGruppo.map((s: any) => (
+                  <button key={s._id} className="pos-tile" onClick={() => apriSel('servizio', s)}>
+                    <b>{s.nome}</b>
+                    <span>{s.prezzo > 0 ? `${s.prezzoDa ? 'da ' : ''}€ ${Number(s.prezzo).toFixed(2)}` : 'su consulenza'}</span>
+                  </button>
+                ))}
+              </div></div>
+            </>
+          )}
+
+          {posTab === 'prodotti' && (
+            <>
+              <div className="row mb wrap" style={{ gap: 10 }}>
+                <input placeholder="🔫 Scansiona o digita il codice articolo + Invio" value={scan}
+                  onChange={e => setScan(e.target.value)} onKeyDown={e => e.key === 'Enter' && scansione()}
+                  autoFocus style={{ flex: 1, minWidth: 240 }} />
+                <button className="btn alt sm" onClick={scansione} disabled={!scan.trim()}>Cerca articolo</button>
+              </div>
+              {!padOpen && <button className="btn alt" style={{ marginBottom: 10 }} onClick={() => setPadOpen(true)}>💶 CASSA LIBERA — importo manuale</button>}
+              {padOpen && (
+                <div className="mb" style={{ background: 'rgba(38,56,47,.06)', border: '1px solid #d8d2c4', borderRadius: 14, padding: 14, maxWidth: 340 }}>
+                  <input placeholder="Cosa è? (es. Servizio extra, Acconto…)" value={libDesc}
+                    onChange={e => setLibDesc(e.target.value)} style={{ width: '100%', marginBottom: 10 }} />
+                  <div style={{ fontSize: '1.8rem', fontWeight: 700, textAlign: 'right', background: '#fff', border: '2px solid #d8d2c4', borderRadius: 10, padding: '6px 12px', marginBottom: 10 }}>
+                    € {libPrezzo || '0'}
+                  </div>
+                  <div className="pk-pad">
+                    {'123456789'.split('').map(d => <button key={d} onClick={() => digLib(d)}>{d}</button>)}
+                    <button className="pk-fn" onClick={() => setLibPrezzo(p => p.slice(0, -1))}>⌫</button>
+                    <button onClick={() => digLib('0')}>0</button>
+                    <button onClick={() => digLib('.')}>,</button>
+                  </div>
+                  <div className="row" style={{ gap: 8, marginTop: 8 }}>
+                    <button className="btn" style={{ flex: 1 }} onClick={aggiungiLibera} disabled={!libDesc.trim() || !libPrezzo.trim()}>➕ AGGIUNGI</button>
+                    <button className="linkbtn" onClick={() => setPadOpen(false)}>Chiudi</button>
+                  </div>
+                </div>
+              )}
+            </>
+          )}
+
+          {/* Voce selezionata: prezzo, sconto on/off e % prima di aggiungere */}
           {sel && (
             <div className="row mb wrap" style={{ gap: 12, alignItems: 'center', background: 'rgba(120,80,200,.10)', border: '1px solid rgba(120,80,200,.35)', borderRadius: 12, padding: '10px 14px' }}>
               <div style={{ flex: 2, minWidth: 180 }}>
-                <b style={{ fontSize: '1.1rem' }}>{sel.nome}</b>
-                <div className="muted small">listino {euro(sel.prezzoCent)} · disp. {sel.giacenza}</div>
+                <b style={{ fontSize: '1.1rem' }}>{sel.item.nome}</b>
+                <div className="muted small">
+                  {selListino > 0 ? `listino ${sel.item.prezzoDa ? 'da ' : ''}${euro(selListino)}` : 'prezzo da definire'}
+                  {sel.tipo === 'prodotto' && ` · disp. ${sel.item.giacenza}`}
+                </div>
               </div>
+              {selListino <= 0 && (
+                <span className="row" style={{ gap: 6 }}>
+                  <input placeholder="Importo €" inputMode="decimal" value={selLib}
+                    onChange={e => setSelLib(e.target.value)} style={{ width: 110 }} />
+                </span>
+              )}
               <label className="checkrow" style={{ fontSize: '1.05rem' }}>
                 <input type="checkbox" checked={selOn} onChange={e => setSelOn(e.target.checked)} /> <b>Sconto</b>
               </label>
@@ -202,59 +286,11 @@ export default function Vendite() {
                   onChange={e => setSelPerc(Math.min(90, Math.max(0, Number(e.target.value) || 0)))}
                   style={{ width: 64, textAlign: 'right' }} /> <b>%</b>
               </span>
-              <button className="btn paga" style={{ fontSize: '1.1rem', padding: '10px 22px' }} onClick={confermaSel}>
-                ➕ AGGIUNGI · {selOn && selPerc > 0 ? <><s style={{ opacity: .7 }}>{euro(sel.prezzoCent)}</s> {euro(selPrezzo)}</> : euro(sel.prezzoCent)}
+              <button className="btn paga" style={{ fontSize: '1.1rem', padding: '10px 22px' }} onClick={confermaSel} disabled={selBase <= 0}>
+                ➕ AGGIUNGI · {selOn && selPerc > 0 ? <><s style={{ opacity: .7 }}>{euro(selBase)}</s> {euro(selPrezzo)}</> : euro(selPrezzo)}
               </button>
               <button className="linkbtn" style={{ fontSize: '1.2rem' }} onClick={() => setSel(null)} title="Annulla">✕</button>
             </div>
-          )}
-          <div className="row mb wrap" style={{ gap: 10 }}>
-            <input placeholder="Voce libera (es. Servizio extra, Acconto…)" value={libDesc}
-              onChange={e => setLibDesc(e.target.value)} style={{ flex: 2, minWidth: 200 }}
-              onKeyDown={e => e.key === 'Enter' && aggiungiLibera()} />
-            <input placeholder="Importo €" value={libPrezzo} inputMode="decimal"
-              onChange={e => setLibPrezzo(e.target.value)} style={{ width: 110 }}
-              onKeyDown={e => e.key === 'Enter' && aggiungiLibera()} />
-            <button className="btn alt sm" onClick={aggiungiLibera} disabled={!libDesc.trim() || !libPrezzo.trim()}>＋ Voce libera</button>
-            <span className="muted small">come il tastierino della cassa: per merce/servizi non in catalogo</span>
-          </div>
-          {/* Cassa touchscreen: tile grandi, tocco → in scontrino → paga → RT */}
-          <div className="pos-tabs">
-            <button className={posTab === 'servizi' ? 'on' : ''} onClick={() => setPosTab('servizi')}>💇 Prestazioni</button>
-            <button className={posTab === 'prodotti' ? 'on' : ''} onClick={() => setPosTab('prodotti')}>🛍 Boutique</button>
-          </div>
-          <div className="row mb" style={{ gap: 8 }}>
-            <label className="checkrow"><input type="checkbox" checked={scGlobale} onChange={e => applicaSconto(e.target.checked)} /> <b>Sconto su tutto</b></label>
-            <input type="number" min={0} max={90} value={scPerc} onChange={e => cambiaPerc(Number(e.target.value) || 0)} style={{ width: 64, textAlign: 'right' }} disabled={!scGlobale} /> <span className="muted">%</span>
-          </div>
-          {posTab === 'servizi' && (
-            <div className="pos-scroll">
-              {[...servizi.reduce((m: Map<string, any[]>, s: any) => {
-                const c = s.categoria || 'Servizi'; if (!m.has(c)) m.set(c, []); m.get(c)!.push(s); return m;
-              }, new Map()).entries()].map(([cat, items]) => (
-                <div key={cat}>
-                  <div className="pos-catname">{cat}</div>
-                  <div className="pos-grid">
-                    {items.map((s: any) => (
-                      <button key={s._id} className="pos-tile" onClick={() => aggiungi('servizio', s)}>
-                        <b>{s.nome}</b>
-                        <span>{s.prezzo > 0 ? `${s.prezzoDa ? 'da ' : ''}€ ${Number(s.prezzo).toFixed(2)}` : 'su consulenza'}</span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-          {posTab === 'prodotti' && (
-            <div className="pos-scroll"><div className="pos-grid">
-              {prodotti.map(p => (
-                <button key={p._id} className="pos-tile" onClick={() => aggiungi('prodotto', p)} disabled={p.giacenza <= 0}>
-                  <b>{p.nome}</b>
-                  <span>{euro(p.prezzoCent)} · disp. {p.giacenza}</span>
-                </button>
-              ))}
-            </div></div>
           )}
           {righe.length > 0 && (
             <>
