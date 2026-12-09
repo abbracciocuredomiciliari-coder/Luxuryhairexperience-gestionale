@@ -33,11 +33,17 @@ export default function Vendite() {
     api.get('/services/all').then(r => setServizi((r.data || []).filter((s: any) => s.attivo)));
   }, []);
 
+  // Promo Natale: −10% abbigliamento preapplicato sulle righe boutique fino alla
+  // Befana (6 gennaio), poi si disattiva da sola. Sempre modificabile sulla riga.
+  const SCONTO_ABBIGL = new Date() < new Date('2026-01-07') ? 10 : 0;
+
   const aggiungi = (tipo: 'prodotto' | 'servizio', item: any) => {
     const desc = item.nome;
-    const prezzoCent = tipo === 'prodotto' ? item.prezzoCent : Math.round(item.prezzo * 100);
+    const listino = tipo === 'prodotto' ? item.prezzoCent : Math.round(item.prezzo * 100);
     const reparto = tipo === 'prodotto' ? 'abbigliamento' : item.reparto;
-    setRighe([...righe, { tipo, rifId: item._id, descrizione: desc, reparto, quantita: 1, prezzoCent, prezzoListino: prezzoCent, scontoPerc: 0, prezzoAcquistoCent: tipo === 'prodotto' ? (item.prezzoAcquistoCent || 0) : 0 }]);
+    const scontoPerc = tipo === 'prodotto' ? SCONTO_ABBIGL : 0;
+    const prezzoCent = Math.round(listino * (100 - scontoPerc) / 100);
+    setRighe([...righe, { tipo, rifId: item._id, descrizione: desc, reparto, quantita: 1, prezzoCent, prezzoListino: listino, scontoPerc, prezzoAcquistoCent: tipo === 'prodotto' ? (item.prezzoAcquistoCent || 0) : 0 }]);
   };
 
   // Lettore barcode: aggiunge l'articolo alla vendita e mostra il prezzo
@@ -161,6 +167,7 @@ export default function Vendite() {
             <button className={posTab === 'servizi' ? 'on' : ''} onClick={() => setPosTab('servizi')}>💇 Prestazioni</button>
             <button className={posTab === 'prodotti' ? 'on' : ''} onClick={() => setPosTab('prodotti')}>🛍 Boutique</button>
           </div>
+          {SCONTO_ABBIGL > 0 && <p className="muted small" style={{ margin: '2px 0 8px' }}>🎄 Promo Natale attiva: −{SCONTO_ABBIGL}% abbigliamento già applicato sulle righe boutique (modificabile)</p>}
           {posTab === 'servizi' && (
             <div className="pos-scroll">
               {[...servizi.reduce((m: Map<string, any[]>, s: any) => {
