@@ -254,12 +254,12 @@ export default function Vendite() {
             <>
               {!scanOpen && <button className="btn alt" style={{ marginBottom: 10 }} onClick={() => setScanOpen(true)}>🔫 SCANSIONA / DIGITA CODICE ARTICOLO</button>}
               {scanOpen && (
-                <div className="row mb wrap" style={{ gap: 10 }}>
+                <div className="row mb wrap" style={{ gap: 10, alignItems: 'center' }}>
                   <input placeholder="Scrivi il codice o spara con la pistola + Invio" value={scan}
                     onChange={e => setScan(e.target.value)} onKeyDown={e => e.key === 'Enter' && scansione()}
-                    autoFocus style={{ flex: 1, minWidth: 240 }} />
-                  <button className="btn" onClick={scansione} disabled={!scan.trim()}>Cerca articolo</button>
-                  <button className="linkbtn" onClick={() => { setScanOpen(false); setScan(''); }}>Chiudi</button>
+                    autoFocus style={{ flex: 1, minWidth: 260, fontSize: '1.3rem', padding: '14px 16px', borderRadius: 12 }} />
+                  <button className="btn" style={{ fontSize: '1.15rem', padding: '14px 24px', borderRadius: 12 }} onClick={scansione} disabled={!scan.trim()}>Cerca articolo</button>
+                  <button className="linkbtn" style={{ fontSize: '1.1rem' }} onClick={() => { setScanOpen(false); setScan(''); }}>Chiudi</button>
                   {scanMsg && <span className="muted small">{scanMsg}</span>}
                 </div>
               )}
