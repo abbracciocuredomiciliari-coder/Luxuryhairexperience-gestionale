@@ -21,6 +21,7 @@ export default function Vendite() {
   const [msg, setMsg] = useState('');                  // conferma operazioni (scontrino in coda ecc.)
   const [libDesc, setLibDesc] = useState('');          // vendita libera (tipo tastierino cassa)
   const [libPrezzo, setLibPrezzo] = useState('');
+  const [posTab, setPosTab] = useState<'servizi' | 'prodotti'>('servizi'); // cassa touchscreen
 
   const carica = () => {
     api.get('/sales').then(r => setVendite(r.data || []));
@@ -155,28 +156,40 @@ export default function Vendite() {
             <button className="btn alt sm" onClick={aggiungiLibera} disabled={!libDesc.trim() || !libPrezzo.trim()}>＋ Voce libera</button>
             <span className="muted small">come il tastierino della cassa: per merce/servizi non in catalogo</span>
           </div>
-          <div className="vendita-grid">
-            <div>
-              <h4>Prodotti boutique</h4>
-              <div className="picklist">
-                {prodotti.map(p => (
-                  <button key={p._id} className="pick" onClick={() => aggiungi('prodotto', p)} disabled={p.giacenza <= 0}>
-                    {p.nome} <small>{euro(p.prezzoCent)} · disp. {p.giacenza}</small>
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div>
-              <h4>Servizi</h4>
-              <div className="picklist">
-                {servizi.map(s => (
-                  <button key={s._id} className="pick" onClick={() => aggiungi('servizio', s)}>
-                    {s.nome} <small>€ {Number(s.prezzo).toFixed(2)}</small>
-                  </button>
-                ))}
-              </div>
-            </div>
+          {/* Cassa touchscreen: tile grandi, tocco → in scontrino → paga → RT */}
+          <div className="pos-tabs">
+            <button className={posTab === 'servizi' ? 'on' : ''} onClick={() => setPosTab('servizi')}>💇 Prestazioni</button>
+            <button className={posTab === 'prodotti' ? 'on' : ''} onClick={() => setPosTab('prodotti')}>🛍 Boutique</button>
           </div>
+          {posTab === 'servizi' && (
+            <div className="pos-scroll">
+              {[...servizi.reduce((m: Map<string, any[]>, s: any) => {
+                const c = s.categoria || 'Servizi'; if (!m.has(c)) m.set(c, []); m.get(c)!.push(s); return m;
+              }, new Map()).entries()].map(([cat, items]) => (
+                <div key={cat}>
+                  <div className="pos-catname">{cat}</div>
+                  <div className="pos-grid">
+                    {items.map((s: any) => (
+                      <button key={s._id} className="pos-tile" onClick={() => aggiungi('servizio', s)}>
+                        <b>{s.nome}</b>
+                        <span>{s.prezzo > 0 ? `${s.prezzoDa ? 'da ' : ''}€ ${Number(s.prezzo).toFixed(2)}` : 'su consulenza'}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+          {posTab === 'prodotti' && (
+            <div className="pos-scroll"><div className="pos-grid">
+              {prodotti.map(p => (
+                <button key={p._id} className="pos-tile" onClick={() => aggiungi('prodotto', p)} disabled={p.giacenza <= 0}>
+                  <b>{p.nome}</b>
+                  <span>{euro(p.prezzoCent)} · disp. {p.giacenza}</span>
+                </button>
+              ))}
+            </div></div>
+          )}
           {righe.length > 0 && (
             <>
               <table className="tbl mt">
@@ -200,8 +213,8 @@ export default function Vendite() {
                 </div>
                 <div className="row"><span className="muted small">di cui IVA {euro(ivaTotale)}</span>
                   <label className="checkrow"><input type="checkbox" checked={scontrino} onChange={e => setScontrino(e.target.checked)} /> 🧾 Scontrino fiscale RT</label>
-                  <b>Totale {euro(totale)}</b>
-                  <button className="btn" onClick={conferma}>Incassa e registra</button></div>
+                  <b style={{ fontSize: 20 }}>Totale {euro(totale)}</b>
+                  <button className="btn paga" onClick={conferma}>💶 PAGA · Incassa e registra</button></div>
               </div>
             </>
           )}

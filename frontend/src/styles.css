@@ -366,6 +366,21 @@ a.servizio-card:hover { border-color: var(--forest); }
 .kpi b { display: block; font-size: 20px; color: #214e3d; margin-top: 6px; font-weight: 650; }
 .kpi.ok b { color: var(--tag-color); }
 
+/* ── Cassa POS touchscreen ── */
+.pos-tabs { display: flex; gap: 10px; margin-bottom: 6px; }
+.pos-tabs button { flex: 1; padding: 13px; border-radius: 14px; border: 2px solid #d8d2c4; background: #fff; font-size: 16px; font-weight: 700; }
+.pos-tabs button.on { background: var(--forest); color: #fff; border-color: var(--forest); }
+.pos-scroll { max-height: 46vh; overflow-y: auto; }
+.pos-catname { font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: #7b8c7d; margin: 14px 0 8px; font-weight: 700; }
+.pos-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.pos-tile { min-height: 80px; padding: 12px; border-radius: 14px; border: 1.5px solid #d8d2c4; background: #fff; text-align: left; display: flex; flex-direction: column; justify-content: space-between; gap: 6px; }
+.pos-tile b { font-size: 14px; line-height: 1.25; }
+.pos-tile span { font-size: 15px; font-weight: 700; color: #214e3d; }
+.pos-tile:hover:not(:disabled) { border-color: var(--forest); background: var(--sage); }
+.pos-tile:active:not(:disabled) { transform: scale(.97); }
+.pos-tile:disabled { opacity: .4; }
+.btn.paga { font-size: 18px; padding: 14px 28px; border-radius: 14px; letter-spacing: .3px; }
+
 .picklist { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 6px; max-height: 220px; overflow: auto; }
 .pick {
   border: 1px solid var(--line); background: #fdfefc; border-radius: 8px;
