@@ -73,9 +73,12 @@
 
 /* ── Promo Natale — palette volantino: crema / oro / bordeaux ── */
 .lx .promo-natale{background:linear-gradient(160deg,#fdf8ec 0%,#f8ecd3 55%,#f2dfb6 100%);color:#5c1240;padding:70px 4.6%;position:relative;overflow:hidden;border-top:3px solid #d4af37;border-bottom:3px solid #d4af37}
-.lx .promo-natale::before{content:'✦';position:absolute;top:18px;right:6%;font-size:120px;color:#d4af37;opacity:.16;font-family:var(--serif)}
-.lx .promo-natale::after{content:'🎀';position:absolute;bottom:14px;left:4%;font-size:64px;opacity:.12}
-.lx .promo-inner{max-width:1100px;margin:0 auto;text-align:center;position:relative}
+.lx .promo-natale::before{content:'✦';position:absolute;top:18px;right:6%;font-size:120px;color:#d4af37;opacity:.16;font-family:var(--serif);z-index:1}
+.lx .promo-bg{position:absolute;inset:0;display:flex}
+.lx .promo-bg img{width:50%;height:100%;object-fit:cover;object-position:center}
+.lx .promo-bg img:first-child{border-right:3px solid #d4af37}
+.lx .promo-bg::after{content:'';position:absolute;inset:0;background:linear-gradient(160deg,#fdf8ecdd 0%,#f8ecd3c9 55%,#f2dfb6d4 100%)}
+.lx .promo-inner{max-width:1100px;margin:0 auto;text-align:center;position:relative;z-index:2}
 .lx .promo-eyebrow{font-size:12px;letter-spacing:3px;text-transform:uppercase;color:#a67c00;margin-bottom:14px;font-weight:700}
 .lx .promo-natale h2{color:#7d1d4e;font-size:clamp(30px,4vw,48px);margin-bottom:36px}
 .lx .promo-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:18px;max-width:1000px;margin:0 auto}
