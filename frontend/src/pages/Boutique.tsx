@@ -176,6 +176,17 @@ export default function Boutique() {
     const w = window.open('', '_blank'); w?.document.write(html); w?.document.close();
   };
 
+  // Stampa etichetta direttamente dal form: usa nome/prezzo/codice appena
+  // modificati, anche prima di salvare — niente ricerca dopo il salvataggio.
+  const stampaDalForm = () => {
+    stampaEtichetta({
+      nome: nuovo.nome || 'Articolo',
+      codiceBarra: nuovo.codiceBarra,
+      prezzoCent: Math.round(parseFloat(nuovo.prezzo || '0') * 100) || 0,
+      giacenza: Number(nuovo.giacenza) || 1,
+    });
+  };
+
   const elimina = async (p: any) => {
     if (!confirm(`Eliminare definitivamente "${p.nome}"?`)) return;
     try { await api.delete(`/products/${p._id}`); carica(); }
@@ -313,7 +324,10 @@ export default function Boutique() {
               <label className="checkrow"><input type="checkbox" checked={nuovo.vendibileOnline} onChange={e => setNuovo({ ...nuovo, vendibileOnline: e.target.checked })} /> Vendibile online nello shop</label>
             </div>
           </div>
-          <button className="btn" onClick={salva} disabled={!nuovo.nome || !nuovo.prezzo}>{editId ? 'Salva modifiche' : 'Salva articolo'}</button>
+          <div className="row">
+            <button className="btn" onClick={salva} disabled={!nuovo.nome || !nuovo.prezzo}>{editId ? 'Salva modifiche' : 'Salva articolo'}</button>
+            <button className="btn alt" onClick={stampaDalForm} disabled={!nuovo.codiceBarra} title="Stampa subito l'etichetta con i dati di questo modulo">🏷 Stampa etichetta</button>
+          </div>
         </div>
         </div>
       )}
