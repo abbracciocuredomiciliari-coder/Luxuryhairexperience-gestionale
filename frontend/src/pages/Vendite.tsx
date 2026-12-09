@@ -55,7 +55,11 @@ export default function Vendite() {
     if (scGlobale) applicaSconto(true, p);
   };
 
-  // Lettore barcode: aggiunge l'articolo alla vendita e mostra il prezzo
+  const [sel, setSel] = useState<any | null>(null);   // articolo appena scansionato, in attesa
+  const [selOn, setSelOn] = useState(false);        // sconto su quell'articolo
+  const [selPerc, setSelPerc] = useState(10);       // % sconto (default 10)
+
+  // Lettore barcode: mostra il pannello articolo (prezzo + sconto) prima di aggiungere
   const scansione = async () => {
     const code = scan.trim();
     if (!code) return;
@@ -63,13 +67,25 @@ export default function Vendite() {
     try {
       const { data: p } = await api.get(`/products/barcode/${code}`);
       setForm(true);
-      // stesso articolo già in vendita → +1 quantità invece di riga doppia
-      const i = righe.findIndex(r => r.rifId === p._id);
-      if (i >= 0) setRighe(righe.map((x, j) => j === i ? { ...x, quantita: x.quantita + 1 } : x));
-      else aggiungi('prodotto', p);
-      setScanMsg(`${p.nome} — ${euro(p.prezzoCent)} · disp. ${p.giacenza}`);
+      setSel(p);
+      setSelOn(scGlobale);
+      setSelPerc(scGlobale ? scPerc : 10);
+      setScanMsg('');
       setScan('');
     } catch { setScanMsg(`Codice ${code} non trovato in boutique`); }
+  };
+
+  const selPrezzo = sel ? Math.round(sel.prezzoCent * (100 - (selOn ? selPerc : 0)) / 100) : 0;
+
+  const confermaSel = () => {
+    if (!sel) return;
+    const perc = selOn ? selPerc : 0;
+    // stesso articolo già in vendita → +1 quantità invece di riga doppia
+    const i = righe.findIndex(r => r.rifId === sel._id);
+    if (i >= 0) setRighe(righe.map((x, j) => j === i ? { ...x, quantita: x.quantita + 1 } : x));
+    else setRighe([...righe, { tipo: 'prodotto', rifId: sel._id, descrizione: sel.nome, reparto: 'abbigliamento', quantita: 1, prezzoCent: selPrezzo, prezzoListino: sel.prezzoCent, scontoPerc: perc, prezzoAcquistoCent: sel.prezzoAcquistoCent || 0 }]);
+    setScanMsg(`${sel.nome} — ${euro(selPrezzo)}`);
+    setSel(null);
   };
 
   // Voce libera: come il tastierino della cassa — descrizione + importo per merce
@@ -158,9 +174,30 @@ export default function Vendite() {
             <input placeholder="🔫 Scansiona barcode (o digita + Invio)" value={scan}
               onChange={e => setScan(e.target.value)} onKeyDown={e => e.key === 'Enter' && scansione()}
               autoFocus style={{ flex: 1, minWidth: 240 }} />
-            <button className="btn alt sm" onClick={scansione} disabled={!scan.trim()}>Aggiungi</button>
+            <button className="btn alt sm" onClick={scansione} disabled={!scan.trim()}>Cerca</button>
             {scanMsg && <span className="muted small">{scanMsg}</span>}
           </div>
+          {/* Articolo scansionato: pannello grande con prezzo e sconto prima di aggiungere */}
+          {sel && (
+            <div className="row mb wrap" style={{ gap: 12, alignItems: 'center', background: 'rgba(120,80,200,.10)', border: '1px solid rgba(120,80,200,.35)', borderRadius: 12, padding: '10px 14px' }}>
+              <div style={{ flex: 2, minWidth: 180 }}>
+                <b style={{ fontSize: '1.1rem' }}>{sel.nome}</b>
+                <div className="muted small">listino {euro(sel.prezzoCent)} · disp. {sel.giacenza}</div>
+              </div>
+              <label className="checkrow" style={{ fontSize: '1.05rem' }}>
+                <input type="checkbox" checked={selOn} onChange={e => setSelOn(e.target.checked)} /> <b>Sconto</b>
+              </label>
+              <span className="row" style={{ gap: 6 }}>
+                <input type="number" min={0} max={90} value={selPerc} disabled={!selOn}
+                  onChange={e => setSelPerc(Math.min(90, Math.max(0, Number(e.target.value) || 0)))}
+                  style={{ width: 64, textAlign: 'right' }} /> <b>%</b>
+              </span>
+              <button className="btn paga" style={{ fontSize: '1.1rem', padding: '10px 22px' }} onClick={confermaSel}>
+                ➕ AGGIUNGI · {selOn && selPerc > 0 ? <><s style={{ opacity: .7 }}>{euro(sel.prezzoCent)}</s> {euro(selPrezzo)}</> : euro(sel.prezzoCent)}
+              </button>
+              <button className="linkbtn" style={{ fontSize: '1.2rem' }} onClick={() => setSel(null)} title="Annulla">✕</button>
+            </div>
+          )}
           <div className="row mb wrap" style={{ gap: 10 }}>
             <input placeholder="Voce libera (es. Servizio extra, Acconto…)" value={libDesc}
               onChange={e => setLibDesc(e.target.value)} style={{ flex: 2, minWidth: 200 }}
