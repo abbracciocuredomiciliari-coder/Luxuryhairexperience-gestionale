@@ -81,8 +81,14 @@
 .lx .promo-inner{max-width:1100px;margin:0 auto;text-align:center;position:relative;z-index:2}
 .lx .promo-eyebrow{font-size:12px;letter-spacing:3px;text-transform:uppercase;color:#a67c00;margin-bottom:14px;font-weight:700}
 .lx .promo-natale h2{color:#7d1d4e;font-size:clamp(30px,4vw,48px);margin-bottom:36px}
-.lx .promo-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:18px;max-width:1000px;margin:0 auto}
-.lx .promo-card{background:#fffdf7;border:2px solid #d4af37;border-radius:18px;padding:26px 20px;display:flex;flex-direction:column;align-items:center;gap:10px;transition:.3s;box-shadow:0 12px 30px -18px #7d1d4e55}
+.lx .promo-deco{position:absolute;z-index:1;line-height:1;pointer-events:none;filter:drop-shadow(0 5px 10px rgba(92,18,64,.25))}
+.lx .promo-deco.tr{top:6px;right:16px;font-size:60px}
+.lx .promo-deco.bl{bottom:8px;left:16px;font-size:52px}
+.lx .promo-cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px;max-width:1120px;margin:0 auto}
+@media(max-width:960px){.lx .promo-cards{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:520px){.lx .promo-cards{grid-template-columns:1fr}.lx .promo-deco.tr{font-size:44px}.lx .promo-deco.bl{font-size:38px}}
+.lx .promo-card{background:#fffdf7;border:2px solid #d4af37;border-radius:18px;padding:26px 20px;display:flex;flex-direction:column;align-items:center;justify-content:space-between;gap:10px;transition:.3s;box-shadow:0 12px 30px -18px #7d1d4e55;min-height:170px}
+.lx .promo-card strong{flex:1;display:flex;align-items:center;justify-content:center;text-align:center}
 .lx a.promo-card:hover{border-color:#b8860b;transform:translateY(-3px);box-shadow:0 18px 34px -16px #7d1d4e77}
 .lx .promo-tag{font-size:9px;letter-spacing:2.4px;color:#fff;background:linear-gradient(135deg,#8a1e55,#b03274);padding:5px 13px;border-radius:99px;font-weight:700}
 .lx .promo-card strong{font-family:var(--serif);font-size:17px;letter-spacing:.5px;color:#5c1240}

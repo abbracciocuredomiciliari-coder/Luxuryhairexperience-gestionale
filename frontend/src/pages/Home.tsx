@@ -184,9 +184,11 @@ export default function Home() {
         {/* PROMO NATALE — valida fino alla Befana */}
         <section className="promo-natale" aria-label="Promozione di Natale">
           <div className="promo-bg" aria-hidden="true">
-            <img src={mediaSrc(slot('squadra_gruppo').url)} alt="" />
+            <img src={mediaSrc(slot('squadra_gruppo').url) || '/assets/luxury-129878-foto-1.jpg'} alt="" />
             <img src="/assets/fashion.jpg" alt="" />
           </div>
+          <span className="promo-deco tr" aria-hidden="true">🎄✨</span>
+          <span className="promo-deco bl" aria-hidden="true">🎀🎁</span>
           <div className="promo-inner">
             <p className="promo-eyebrow">🎄 Il nostro regalo di Natale — fino alla Befana</p>
             <h2>Offerte speciali e −10% sull'abbigliamento in negozio</h2>
