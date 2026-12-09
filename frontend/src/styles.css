@@ -203,8 +203,9 @@ td strong { color: var(--ink); }
 .site-hero { padding: 60px 24px 40px; text-align: center; }
 .site-hero h1 { font-size: clamp(30px, 5vw, 52px); letter-spacing: -1.5px; }
 .site-hero p { color: var(--muted); font-size: 15px; max-width: 560px; margin: 14px auto; }
-.promo-banner { max-width: 700px; margin: 6px auto 0; padding: 12px 18px; border-radius: 12px; font-size: 13px; line-height: 1.6;
-  background: linear-gradient(135deg, #3d1526, #6d1f3f); color: #f5e3c8; border: 1px solid #d4af37; box-shadow: 0 8px 24px -12px #6d1f3f; }
+.promo-banner { max-width: 700px; margin: 6px auto 0; padding: 12px 18px; border-radius: 14px; font-size: 13px; line-height: 1.6;
+  background: linear-gradient(135deg, #fdf6e2, #f6e4bd); color: #5c1240; border: 2px solid #d4af37; box-shadow: 0 10px 26px -14px #7d1d4e66; }
+.promo-banner b { color: #7d1d4e; }
 .site-wrap { max-width: 1080px; margin: 0 auto; padding: 24px; }
 .step-pills { display: flex; gap: 8px; justify-content: center; margin: 18px 0 28px; flex-wrap: wrap; }
 .step-pills .pill { font-size: 10px; padding: 7px 12px; }

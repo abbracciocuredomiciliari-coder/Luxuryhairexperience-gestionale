@@ -90,7 +90,7 @@ export default function PrenotaPage() {
       <div className="site-hero">
         <h1>Prenota il tuo appuntamento</h1>
         <p>Scegli il servizio, il giorno e l'orario: la prenotazione entra direttamente nell'agenda del salone. Con la tua email accedi anche alla tua cartella personale.</p>
-        <div className="promo-banner">🎄 <b>Regalo di Natale, fino alla Befana:</b> <b>BOTOX HAIR + PIEGA a 36€</b> · Rebonding a 32€ · −10% sull'abbigliamento in negozio · a dicembre aperti anche la domenica!</div>
+        <div className="promo-banner">🎄 <b>Regalo di Natale, fino alla Befana:</b> <b>BALAYAGE + REBONDING + PIEGA a 100€</b> · Botox Hair + piega a 36€ · Rebonding a 32€ · −10% sull'abbigliamento in negozio · a dicembre aperti anche la domenica!</div>
         <div className="step-pills">
           {STEPS.map((s, i) => <span key={s} className={`pill ${step > i + 1 || step === i + 1 ? 'done' : ''}`}>{i + 1} · {s}</span>)}
         </div>

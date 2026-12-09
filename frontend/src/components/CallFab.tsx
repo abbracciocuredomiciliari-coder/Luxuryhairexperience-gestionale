@@ -15,8 +15,8 @@ export default function CallFab() {
     <div className="callfab" ref={ref}>
       {open && (
         <div className="callfab-menu" role="menu">
-          <a href="tel:+393933152715"><b>Cellulare</b><span>393 315 2715</span></a>
-          <a href="tel:+390664012441"><b>Fisso</b><span>06 6401 2441</span></a>
+          <a href="tel:+393514175117"><b>Cellulare</b><span>351 417 5117</span></a>
+          <a href="tel:+390601905242"><b>Fisso</b><span>06 01905242</span></a>
         </div>
       )}
       <button type="button" className={open ? 'on' : ''} aria-label="Chiama il salone" aria-expanded={open} onClick={() => setOpen(!open)}>
