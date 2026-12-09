@@ -3,10 +3,11 @@ import mongoose from 'mongoose';
 import Supplier from '../models/Supplier';
 import SupplierInvoice from '../models/SupplierInvoice';
 import CashMovement from '../models/CashMovement';
-import { requireAuth } from '../middleware/auth';
+import { requireAuth, requireElevated } from '../middleware/auth';
 
 const router = Router();
-router.use(requireAuth);
+// Fornitori/fatture/pagamenti = area riservata: tutta dietro passkey
+router.use(requireAuth, requireElevated);
 
 // ---------- Fornitori ----------
 router.get('/', async (_req, res) => {

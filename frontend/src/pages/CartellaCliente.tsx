@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import api from '../api';
+import { usePasskey } from '../context/Passkey';
 
 const fmtData = (d: string) => new Date(d).toLocaleString('it-IT', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 const TAG: Record<string, { t: string; c: string }> = {
@@ -18,12 +19,16 @@ export default function CartellaCliente() {
   const [edit, setEdit] = useState<any>(null);
   const [link, setLink] = useState('');
   const [err, setErr] = useState('');
+  const { elev, chiedi } = usePasskey();
 
   const carica = () => api.get(`/clients/${id}`).then(r => { setData(r.data); setEdit(r.data.client); }).catch(() => {});
-  useEffect(() => { carica(); }, [id]);
+  useEffect(() => { carica(); }, [id, elev]);
 
   const salva = async () => {
-    await api.patch(`/clients/${id}`, edit);
+    // Senza passkey i contatti arrivano mascherati: non rispedirli al server
+    const payload = { ...edit };
+    if (!elev) { delete payload.phone; delete payload.email; }
+    await api.patch(`/clients/${id}`, payload);
     carica();
   };
 
@@ -51,7 +56,8 @@ export default function CartellaCliente() {
         </div>
         <div className="row">
           <Link to="/gestionale/clienti"><button className="btn alt sm">← Tutti i clienti</button></Link>
-          <button className="btn danger sm" onClick={elimina}>elimina</button>
+          {!elev && <button className="btn alt sm" onClick={() => chiedi()}>🔒 Sblocca contatti</button>}
+          <button className="btn danger sm" onClick={() => chiedi(elimina)}>{elev ? 'elimina' : '🔒 elimina'}</button>
         </div>
       </div>
       {err && <div className="err mb">{err}</div>}
@@ -62,7 +68,9 @@ export default function CartellaCliente() {
           <div className="formgrid">
             <div className="field"><span>Nome</span><input value={edit.firstName || ''} onChange={e => setEdit({ ...edit, firstName: e.target.value })} /></div>
             <div className="field"><span>Cognome</span><input value={edit.lastName || ''} onChange={e => setEdit({ ...edit, lastName: e.target.value })} /></div>
-            <div className="field"><span>Telefono</span><input value={edit.phone || ''} onChange={e => setEdit({ ...edit, phone: e.target.value })} /></div>
+            <div className="field"><span>Telefono</span>{elev
+              ? <input value={edit.phone || ''} onChange={e => setEdit({ ...edit, phone: e.target.value })} />
+              : <input value="🔒 protetto da passkey" disabled />}</div>
             <div className="field"><span>Data di nascita</span><input type="date" value={edit.birthDate ? String(edit.birthDate).slice(0, 10) : ''} onChange={e => setEdit({ ...edit, birthDate: e.target.value })} /></div>
             <div className="field"><span>Stagione armocromia</span><input value={edit.profilo?.stagione || ''} onChange={e => setEdit({ ...edit, profilo: { ...edit.profilo, stagione: e.target.value } })} placeholder="es. Inverno freddo" /></div>
             <div className="field"><span>Palette consigliata</span><input value={edit.profilo?.palette || ''} onChange={e => setEdit({ ...edit, profilo: { ...edit.profilo, palette: e.target.value } })} /></div>
@@ -77,7 +85,7 @@ export default function CartellaCliente() {
           <div className="mPanel">
             <h3>Accesso cliente alla cartella</h3>
             <p className="small">La cliente entra nella sua cartella dal sito con un link riservato (in futuro inviato via email).</p>
-            <button className="btn alt" onClick={generaLink}>Genera link di accesso</button>
+            <button className="btn alt" onClick={() => chiedi(generaLink)}>{elev ? 'Genera link di accesso' : '🔒 Genera link di accesso'}</button>
             {link && (
               <div className="mt">
                 <code style={{ display: 'block', fontSize: 11, background: '#f4f7f1', border: '1px solid var(--line)', borderRadius: 6, padding: 8, wordBreak: 'break-all' }}>{link}</code>

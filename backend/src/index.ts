@@ -22,6 +22,7 @@ import printerRoutes from './routes/printer';
 import mediaRoutes from './routes/media';
 import salonRoutes from './routes/salon';
 import notificationRoutes from './routes/notifications';
+import passkeyRoutes from './routes/passkey';
 
 const app = express();
 const PORT = Number(process.env.PORT || 4100);
@@ -51,6 +52,7 @@ app.use('/api/lux', luxRoutes);
 app.use('/api/media', mediaRoutes);
 app.use('/api/salon', salonRoutes);
 app.use('/api/notifications', notificationRoutes);
+app.use('/api/passkey', passkeyRoutes);
 app.use('/uploads', express.static(path.join(__dirname, '..', 'uploads')));
 
 connectDB()

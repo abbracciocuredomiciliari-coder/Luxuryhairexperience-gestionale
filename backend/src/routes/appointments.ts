@@ -3,7 +3,7 @@ import Appointment from '../models/Appointment';
 import Client from '../models/Client';
 import Service from '../models/Service';
 import Operator from '../models/Operator';
-import { requireAuth } from '../middleware/auth';
+import { requireAuth, isElevated } from '../middleware/auth';
 import { operatoreOccupato } from '../utils/agenda';
 
 const router = Router();
@@ -14,6 +14,19 @@ const POPULATE = [
   { path: 'service', select: 'nome categoria reparto durataMinuti prezzo' },
   { path: 'operator', select: 'nome reparti' },
 ];
+
+// Senza passkey i contatti dei clienti restano coperti anche dentro l'agenda
+const maschera = async (req: any, docs: any) => {
+  if (await isElevated(req)) return docs;
+  const uno = !Array.isArray(docs);
+  const arr = (uno ? [docs] : docs).map((d: any) => {
+    const o = d?.toObject ? d.toObject() : d;
+    if (o?.client?.email) o.client.email = '•••@•••';
+    if (o?.client?.phone) o.client.phone = '••••••';
+    return o;
+  });
+  return uno ? arr[0] : arr;
+};
 
 // GET /api/appointments?from=&to=&stato=&operatore=&reparto=
 router.get('/', async (req, res) => {
@@ -27,13 +40,13 @@ router.get('/', async (req, res) => {
   if (stato) q.stato = stato;
   if (operatore) q.operator = operatore;
   if (reparto) q.reparto = reparto;
-  res.json(await Appointment.find(q).populate(POPULATE).sort({ data: 1 }));
+  res.json(await maschera(req, await Appointment.find(q).populate(POPULATE).sort({ data: 1 })));
 });
 
-router.get('/today', async (_req, res) => {
+router.get('/today', async (req, res) => {
   const start = new Date(); start.setHours(0, 0, 0, 0);
   const end = new Date(); end.setHours(23, 59, 59, 999);
-  res.json(await Appointment.find({ data: { $gte: start, $lte: end }, stato: { $ne: 'annullato' } }).populate(POPULATE).sort({ data: 1 }));
+  res.json(await maschera(req, await Appointment.find({ data: { $gte: start, $lte: end }, stato: { $ne: 'annullato' } }).populate(POPULATE).sort({ data: 1 })));
 });
 
 // POST /api/appointments — nuovo appuntamento interno.
@@ -68,7 +81,7 @@ router.post('/', async (req, res) => {
     note, data: inizio, fine, origine: 'interno',
     prezzo: prezzo ?? service?.prezzo ?? 0,
   });
-  res.status(201).json(await app.populate(POPULATE));
+  res.status(201).json(await maschera(req, await app.populate(POPULATE)));
 });
 
 // PATCH /api/appointments/:id — sposta/modifica (ricontrolla i conflitti se cambia l'operatore o l'orario)
@@ -102,7 +115,7 @@ router.patch('/:id', async (req, res) => {
   if (note !== undefined) app.note = note;
   if (prezzo !== undefined) app.prezzo = prezzo;
   await app.save();
-  res.json(await app.populate(POPULATE));
+  res.json(await maschera(req, await app.populate(POPULATE)));
 });
 
 router.patch('/:id/stato', async (req, res) => {
@@ -112,7 +125,7 @@ router.patch('/:id/stato', async (req, res) => {
   }
   const app = await Appointment.findByIdAndUpdate(req.params.id, { stato }, { new: true }).populate(POPULATE);
   if (!app) return res.status(404).json({ message: 'Appuntamento non trovato' });
-  res.json(app);
+  res.json(await maschera(req, app));
 });
 
 router.delete('/:id', async (req, res) => {

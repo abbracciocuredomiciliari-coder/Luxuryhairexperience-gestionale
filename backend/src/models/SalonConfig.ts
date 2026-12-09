@@ -13,6 +13,11 @@ const giornoSchema = new mongoose.Schema({
 
 const salonConfigSchema = new mongoose.Schema({
   turni: { type: [giornoSchema], default: [] },
+  // Passkey funzioni protette (personale) + master key (solo titolari) per
+  // cambiarla. Hash bcrypt; passkeyVersion invalida gli sblocchi attivi.
+  passkeyHash: { type: String, default: '' },
+  masterHash: { type: String, default: '' },
+  passkeyVersion: { type: Number, default: 1 },
 });
 
 // Default richiesto: domenica e lunedì chiuso, mar–sab 9–19 pausa 13–14.

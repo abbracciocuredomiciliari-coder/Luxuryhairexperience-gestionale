@@ -3,7 +3,7 @@ import path from 'path';
 import fs from 'fs';
 import multer from 'multer';
 import SiteMedia from '../models/SiteMedia';
-import { requireAuth, requireAdmin } from '../middleware/auth';
+import { requireAuth, requireAdmin, requireElevated } from '../middleware/auth';
 
 const router = Router();
 const MEDIA_DIR = path.join(__dirname, '..', '..', 'uploads', 'media');
@@ -33,13 +33,13 @@ function kindOf(filename: string): 'image' | 'video' | null {
 }
 
 // GET /api/media — tutte le posizioni personalizzate (area riservata)
-router.get('/', requireAuth, async (_req, res) => {
+router.get('/', requireAuth, requireElevated, async (_req, res) => {
   res.json(await SiteMedia.find({}).sort({ key: 1 }));
 });
 
 // PUT /api/media/:key — carica/sostituisce il file di una posizione.
 // Campi multipart: file (obbligatorio), poster (opzionale), caption.
-router.put('/:key', requireAuth, requireAdmin,
+router.put('/:key', requireAuth, requireAdmin, requireElevated,
   upload.fields([{ name: 'file', maxCount: 1 }, { name: 'poster', maxCount: 1 }]),
   async (req, res) => {
     const key = String(req.params.key || '').replace(/[^a-zA-Z0-9_-]/g, '');
@@ -77,7 +77,7 @@ router.put('/:key', requireAuth, requireAdmin,
   });
 
 // PATCH /api/media/:key — solo didascalia, senza ricaricare il file
-router.patch('/:key', requireAuth, requireAdmin, async (req, res) => {
+router.patch('/:key', requireAuth, requireAdmin, requireElevated, async (req, res) => {
   const doc = await SiteMedia.findOneAndUpdate(
     { key: req.params.key },
     { caption: String(req.body.caption || ''), updatedAt: new Date() },
@@ -88,7 +88,7 @@ router.patch('/:key', requireAuth, requireAdmin, async (req, res) => {
 });
 
 // DELETE /api/media/:key — ripristina il media di default del sito
-router.delete('/:key', requireAuth, requireAdmin, async (req, res) => {
+router.delete('/:key', requireAuth, requireAdmin, requireElevated, async (req, res) => {
   const doc = await SiteMedia.findOneAndDelete({ key: req.params.key });
   if (!doc) return res.status(404).json({ message: 'Posizione non trovata' });
   for (const u of [doc.url, doc.poster].filter(Boolean) as string[]) {

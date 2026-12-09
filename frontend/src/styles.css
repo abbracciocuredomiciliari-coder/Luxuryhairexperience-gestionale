@@ -597,3 +597,17 @@ body.listening .chat-mini-avatar{box-shadow:0 0 0 5px rgba(213,186,125,.27);anim
 .lux-reopen{position:fixed;right:10px;bottom:10px;z-index:44;padding:7px 13px;border-radius:999px;border:1px solid #d8ceb4;background:rgba(253,251,246,.92);color:#8a7b54;font:600 11px Arial,sans-serif;cursor:pointer;box-shadow:0 4px 12px rgba(20,32,26,.15)}
 .lux-reopen:hover{background:#fff}
 @media(max-width:640px){#luxHide{top:2px;right:2px;width:20px;height:20px;font-size:12px}}
+
+/* ── Passkey: modale PIN e lucchetti ── */
+.pk-overlay{position:fixed;inset:0;z-index:80;background:rgba(24,32,28,.55);display:flex;align-items:center;justify-content:center;backdrop-filter:blur(3px)}
+.pk-box{background:#fdfcf8;border-radius:18px;padding:26px 24px;width:300px;text-align:center;box-shadow:0 20px 60px rgba(0,0,0,.3)}
+.pk-lock{font-size:38px}
+.pk-box h3{margin:6px 0 2px}
+.pk-pin{width:150px;margin:12px auto;text-align:center;font-size:26px;letter-spacing:8px;padding:8px 10px;border:2px solid #d8d2c4;border-radius:12px;background:#fff}
+.pk-err{color:#b3392e;font-size:13px;margin-bottom:6px;font-weight:600}
+.pk-pad{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0}
+.pk-pad button{height:52px;font-size:22px;font-weight:700;border-radius:12px;border:1.5px solid #d8d2c4;background:#fff;cursor:pointer}
+.pk-pad button:active{transform:scale(.95)}
+.pk-pad .pk-ok{background:var(--forest);color:#fff;border-color:var(--forest)}
+.pk-pad .pk-ok:disabled{opacity:.4}
+.navlock{opacity:.55}

@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import Order from '../models/Order';
 import Product from '../models/Product';
-import { requireAuth } from '../middleware/auth';
+import { requireAuth, isElevated } from '../middleware/auth';
 
 const router = Router();
 router.use(requireAuth);
@@ -9,7 +9,15 @@ router.use(requireAuth);
 router.get('/', async (req, res) => {
   const q: any = {};
   if (req.query.stato) q.stato = req.query.stato;
-  res.json(await Order.find(q).populate('client', 'firstName lastName').sort({ numero: -1 }).limit(200));
+  const elev = await isElevated(req);
+  const ordini = await Order.find(q).populate('client', 'firstName lastName').sort({ numero: -1 }).limit(200);
+  // Contatti dell'acquirente coperti senza passkey (nome resta per il ritiro)
+  res.json(elev ? ordini : ordini.map(o => {
+    const x = o.toObject() as any;
+    if (x.email) x.email = '•••@•••';
+    if (x.telefono) x.telefono = '••••••';
+    return x;
+  }));
 });
 
 // POST /api/orders — ordine multiriga con scarico scorte atomico + compensazione.

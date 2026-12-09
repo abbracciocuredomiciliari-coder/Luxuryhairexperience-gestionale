@@ -3,7 +3,7 @@ import Sale from '../models/Sale';
 import Product from '../models/Product';
 import Order from '../models/Order';
 import CashMovement from '../models/CashMovement';
-import { requireAuth } from '../middleware/auth';
+import { requireAuth, requireElevated } from '../middleware/auth';
 
 const router = Router();
 router.use(requireAuth);
@@ -22,7 +22,7 @@ router.get('/', async (req, res) => {
 
 // GET /api/sales/utile?from=&to= — margine articoli: vendite non stornate
 // + ordini sito non annullati, raggruppato per articolo.
-router.get('/utile', async (req, res) => {
+router.get('/utile', requireElevated, async (req, res) => {
   const { from, to } = req.query;
   const range: any = {};
   if (from) range.$gte = new Date(`${from}T00:00:00`);
@@ -140,7 +140,7 @@ router.post('/', async (req, res) => {
 // POST /api/sales/:id/storno — storno interno: ripristina scorte e crea
 // movimento compensativo in cassa. NON annulla documenti fiscali emessi.
 // Idempotente: il flag stornata si imposta atomicamente una sola volta.
-router.post('/:id/storno', async (req, res) => {
+router.post('/:id/storno', requireElevated, async (req, res) => {
   const { motivo } = req.body || {};
   try {
     const sale = await Sale.findOneAndUpdate(

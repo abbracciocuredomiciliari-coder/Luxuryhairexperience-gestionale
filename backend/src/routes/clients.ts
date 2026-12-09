@@ -4,10 +4,19 @@ import Client from '../models/Client';
 import Appointment from '../models/Appointment';
 import Order from '../models/Order';
 import Consultation from '../models/Consultation';
-import { requireAuth } from '../middleware/auth';
+import { requireAuth, requireElevated, isElevated } from '../middleware/auth';
 
 const router = Router();
 router.use(requireAuth);
+
+// Senza passkey il personale vede solo i nomi: telefono e email restano coperti
+const maskContatti = (c: any, elev: boolean) => {
+  if (elev) return c;
+  const o = c.toObject ? c.toObject() : { ...c };
+  if (o.email) o.email = '•••@•••';
+  if (o.phone) o.phone = '••••••';
+  return o;
+};
 
 // GET /api/clients?q= — ricerca cartelle clienti
 router.get('/', async (req, res) => {
@@ -20,7 +29,9 @@ router.get('/', async (req, res) => {
         { phone: { $regex: q, $options: 'i' } },
       ] }
     : {};
-  res.json(await Client.find(filter).select('-accessToken').sort({ createdAt: -1 }).limit(200));
+  const elev = await isElevated(req);
+  const lista = await Client.find(filter).select('-accessToken').sort({ createdAt: -1 }).limit(200);
+  res.json(lista.map(c => maskContatti(c, elev)));
 });
 
 // GET /api/clients/:id — cartella completa + storico appuntamenti
@@ -30,7 +41,7 @@ router.get('/:id', async (req, res) => {
   const appuntamenti = await Appointment.find({ client: client._id })
     .populate('service', 'nome categoria durataMinuti prezzo')
     .sort({ data: -1 });
-  res.json({ client, appuntamenti });
+  res.json({ client: maskContatti(client, await isElevated(req)), appuntamenti });
 });
 
 // POST /api/clients — nuova cartella manuale
@@ -61,7 +72,7 @@ router.patch('/:id', async (req, res) => {
 
 // POST /api/clients/:id/link-accesso — genera/rigenera il link magico della cartella.
 // Quando sarà configurato SMTP, lo stesso token verrà inviato via email.
-router.post('/:id/link-accesso', async (req, res) => {
+router.post('/:id/link-accesso', requireElevated, async (req, res) => {
   const c = await Client.findById(req.params.id);
   if (!c) return res.status(404).json({ message: 'Cliente non trovato' });
   c.accessToken = crypto.randomBytes(24).toString('hex');

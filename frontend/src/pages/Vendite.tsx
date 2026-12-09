@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
 import api from '../api';
+import { usePasskey } from '../context/Passkey';
 
 const euro = (c: number) => `€ ${(c / 100).toFixed(2)}`;
 const METODI = ['contanti', 'pos', 'mypos', 'bonifico'];
 
 export default function Vendite() {
+  const { elev, chiedi } = usePasskey();
   const [vendite, setVendite] = useState<any[]>([]);
   const [prodotti, setProdotti] = useState<any[]>([]);
   const [servizi, setServizi] = useState<any[]>([]);
@@ -27,7 +29,10 @@ export default function Vendite() {
 
   const carica = () => {
     api.get('/sales').then(r => setVendite(r.data || []));
-    api.get('/sales/utile').then(r => setUtile(r.data)).catch(() => {});
+    // Utile = dato riservato: si carica solo se la passkey è sbloccata
+    if (localStorage.getItem('lux_elev')) {
+      api.get('/sales/utile').then(r => setUtile(r.data)).catch(() => setUtile(null));
+    } else setUtile(null);
   };
   useEffect(() => {
     carica();
@@ -120,6 +125,9 @@ export default function Vendite() {
     } catch (e: any) { setErr(e?.response?.data?.message || 'Errore vendita'); }
   };
 
+  // Dopo lo sblocco con passkey ricarica anche il pannello utile
+  useEffect(() => { if (elev) carica(); }, [elev]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const storna = async (v: any) => {
     const motivo = window.prompt(`Motivo storno vendita n. ${v.numero}:`);
     if (motivo === null) return;
@@ -139,7 +147,9 @@ export default function Vendite() {
       <div className="row between mb">
         <h3>Vendite e promemoria interni</h3>
         <div className="row">
-          {utile && <button className="btn alt sm" onClick={() => setShowUtile(v => !v)}>Utile articoli: {euro(utile.utileCent)}</button>}
+          {elev
+            ? (utile && <button className="btn alt sm" onClick={() => setShowUtile(v => !v)}>Utile articoli: {euro(utile.utileCent)}</button>)
+            : <button className="btn alt sm" onClick={() => chiedi(() => setShowUtile(true))}>🔒 Utile</button>}
           <button className="btn" onClick={() => setForm(v => !v)}>＋ Nuova vendita</button>
         </div>
       </div>
@@ -278,7 +288,7 @@ export default function Vendite() {
       )}
 
       <table className="tbl">
-        <thead><tr><th>N.</th><th>Data</th><th>Voci</th><th>Metodo</th><th>Rif. fiscale</th><th className="r">Totale</th><th className="r">Utile</th><th /></tr></thead>
+        <thead><tr><th>N.</th><th>Data</th><th>Voci</th><th>Metodo</th><th>Rif. fiscale</th><th className="r">Totale</th>{elev && <th className="r">Utile</th>}<th /></tr></thead>
         <tbody>
           {vendite.map(v => (
             <tr key={v._id} className={v.stornata ? 'stornata' : ''}>
@@ -290,8 +300,8 @@ export default function Vendite() {
                 : v.rifFiscale?.numero ? <span className="tag">RT {v.rifFiscale.numero}</span>
                 : <button className="linkbtn" onClick={() => rifFiscale(v)}>annota RT</button>}</td>
               <td className="r">{euro(v.totaleCent)}</td>
-              <td className="r">{v.utileCent ? euro(v.utileCent) : '—'}</td>
-              <td>{!v.stornata && <button className="linkbtn neg" onClick={() => storna(v)}>storno</button>}</td>
+              {elev && <td className="r">{v.utileCent ? euro(v.utileCent) : '—'}</td>}
+              <td>{!v.stornata && <button className="linkbtn neg" onClick={() => chiedi(() => storna(v))}>{elev ? 'storno' : '🔒 storno'}</button>}</td>
             </tr>
           ))}
           {!vendite.length && <tr><td colSpan={8} className="muted">Nessuna vendita registrata.</td></tr>}

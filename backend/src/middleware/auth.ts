@@ -38,6 +38,42 @@ export function requireRole(...roles: string[]) {
   };
 }
 
+// ── Passkey funzioni protette ──────────────────────────────────────────────
+// Il gestionale resta aperto con l'utente admin unico: le funzioni riservate
+// (prezzi, scorte, cassa, report, contatti clienti) richiedono uno "sblocco"
+// con passkey → token JWT elevato inviato come header x-elevation (8h).
+// passkeyVersion nel DB invalida tutti gli sblocchi quando la passkey cambia.
+import SalonConfig from '../models/SalonConfig';
+
+let pvCache = { pv: 0, ts: 0, configurata: true };
+export const invalidatePvCache = () => { pvCache.ts = 0; };
+
+async function passkeyState() {
+  if (Date.now() - pvCache.ts < 20_000) return pvCache;
+  const cfg = await SalonConfig.findOne().lean();
+  pvCache = { pv: cfg?.passkeyVersion || 1, ts: Date.now(), configurata: !!cfg?.passkeyHash };
+  return pvCache;
+}
+
+async function checkElev(req: Request): Promise<boolean> {
+  const st = await passkeyState();
+  if (!st.configurata) return true; // passkey non ancora impostata → tutto aperto
+  const t = String(req.headers['x-elevation'] || '');
+  try {
+    const p = jwt.verify(t, JWT_SECRET) as any;
+    return p.type === 'elev' && p.pv === st.pv;
+  } catch { return false; }
+}
+
+// Dopo requireAuth: blocca con 403 se la funzione richiede la passkey
+export async function requireElevated(req: AuthRequest, res: Response, next: NextFunction) {
+  if (await checkElev(req)) return next();
+  return res.status(403).json({ message: 'Funzione protetta da passkey', locked: true });
+}
+
+// Per endpoint che restano aperti ma mascherano dati sensibili (contatti)
+export function isElevated(req: Request) { return checkElev(req); }
+
 // Token clienti (link magico cartella) — solo accesso alla propria cartella
 export function requireClient(req: AuthRequest, res: Response, next: NextFunction) {
   const header = req.headers.authorization || '';

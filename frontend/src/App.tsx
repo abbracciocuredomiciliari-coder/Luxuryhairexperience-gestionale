@@ -21,29 +21,37 @@ import MediaSito from './pages/MediaSito';
 import Home from './pages/Home';
 import LuxAssistant from './components/LuxAssistant';
 import NotifichePopup from './components/NotifichePopup';
+import PasskeyModal from './components/PasskeyModal';
+import { PasskeyProvider, usePasskey } from './context/Passkey';
+import Sicurezza from './pages/Sicurezza';
+import Gate from './components/Gate';
 
-const NAV: { sez?: string; to?: string; label?: string; icon?: string; soloAdmin?: boolean }[] = [
+// protetto = funzione dietro passkey: nel menu compare il lucchetto e la
+// pagina mostra il pannello di sblocco finché non si inserisce il PIN
+const NAV: { sez?: string; to?: string; label?: string; icon?: string; soloAdmin?: boolean; protetto?: boolean }[] = [
   { sez: 'Salone' },
   { to: '/gestionale', label: 'Panoramica', icon: '◈' },
   { to: '/gestionale/agenda', label: 'Agenda', icon: '◷' },
   { to: '/gestionale/clienti', label: 'Clienti', icon: '✦' },
   { to: '/gestionale/armocromia', label: 'Armocromia', icon: '❖' },
-  { to: '/gestionale/servizi', label: 'Listino', icon: '◆' },
+  { to: '/gestionale/servizi', label: 'Listino', icon: '◆', protetto: true },
   { sez: 'Cassa e negozio' },
-  { to: '/gestionale/cassa', label: 'Cassa', icon: '▤' },
+  { to: '/gestionale/cassa', label: 'Cassa', icon: '▤', protetto: true },
   { to: '/gestionale/vendite', label: 'Vendite', icon: '◍' },
-  { to: '/gestionale/boutique', label: 'Boutique', icon: '✿' },
+  { to: '/gestionale/boutique', label: 'Boutique', icon: '✿', protetto: true },
   { to: '/gestionale/ordini', label: 'Ordini', icon: '☰' },
   { sez: 'Sito web' },
-  { to: '/gestionale/media', label: 'Media sito', icon: '❏', soloAdmin: true },
+  { to: '/gestionale/media', label: 'Media sito', icon: '❏', soloAdmin: true, protetto: true },
   { sez: 'Amministrazione' },
-  { to: '/gestionale/fornitori', label: 'Fornitori', icon: '⬡' },
-  { to: '/gestionale/commercialista', label: 'Commercialista', icon: '◬', soloAdmin: true },
-  { to: '/gestionale/operatori', label: 'Operatori', icon: '✎' },
+  { to: '/gestionale/fornitori', label: 'Fornitori', icon: '⬡', protetto: true },
+  { to: '/gestionale/commercialista', label: 'Commercialista', icon: '◬', soloAdmin: true, protetto: true },
+  { to: '/gestionale/operatori', label: 'Operatori', icon: '✎', protetto: true },
+  { to: '/gestionale/sicurezza', label: 'Sicurezza', icon: '⛨' },
 ];
 
 function Shell({ children }: { children: React.ReactNode }) {
   const { user, logout } = useAuth();
+  const { elev, lock } = usePasskey();
   const loc = useLocation();
   if (!user) return <Navigate to="/gestionale/login" replace />;
   const isAdmin = user.role === 'admin';
@@ -63,6 +71,7 @@ function Shell({ children }: { children: React.ReactNode }) {
               <Link key={n.to} to={n.to!}>
                 <button className={`navbtn ${loc.pathname === n.to ? 'active' : ''}`}>
                   <span className="navicon">{n.icon}</span>{n.label}
+                  {n.protetto && !elev && <span className="navlock"> 🔒</span>}
                 </button>
               </Link>
             );
@@ -71,6 +80,7 @@ function Shell({ children }: { children: React.ReactNode }) {
         <div className="sidefoot">
           <span className="online" />{user.name}
           <small>{user.role === 'admin' ? 'Amministratore' : user.role}</small>
+          {elev && <small><button onClick={lock}>🔓 Riblocca funzioni</button></small>}
           <small><button onClick={logout}>Esci</button></small>
         </div>
       </aside>
@@ -89,6 +99,7 @@ function Shell({ children }: { children: React.ReactNode }) {
       </main>
       <LuxAssistant />
       <NotifichePopup />
+      <PasskeyModal />
     </div>
   );
 }
@@ -103,6 +114,7 @@ export default function App() {
   return (
     <>
     <PublicLux />
+    <PasskeyProvider>
     <Routes>
       {/* Sito pubblico: vetrina, prenotazioni, shop, cartella cliente */}
       <Route path="/" element={<Home />} />
@@ -117,17 +129,19 @@ export default function App() {
       <Route path="/gestionale/clienti" element={<Shell><Clienti /></Shell>} />
       <Route path="/gestionale/clienti/:id" element={<Shell><CartellaCliente /></Shell>} />
       <Route path="/gestionale/armocromia" element={<Shell><Armocromia /></Shell>} />
-      <Route path="/gestionale/servizi" element={<Shell><Servizi /></Shell>} />
-      <Route path="/gestionale/cassa" element={<Shell><Cassa /></Shell>} />
+      <Route path="/gestionale/servizi" element={<Shell><Gate label="Listino — modifiche prezzi"><Servizi /></Gate></Shell>} />
+      <Route path="/gestionale/cassa" element={<Shell><Gate label="Cassa — movimenti e chiusure"><Cassa /></Gate></Shell>} />
       <Route path="/gestionale/vendite" element={<Shell><Vendite /></Shell>} />
-      <Route path="/gestionale/boutique" element={<Shell><Boutique /></Shell>} />
+      <Route path="/gestionale/boutique" element={<Shell><Gate label="Boutique — magazzino e prezzi"><Boutique /></Gate></Shell>} />
       <Route path="/gestionale/ordini" element={<Shell><Ordini /></Shell>} />
-      <Route path="/gestionale/media" element={<Shell><MediaSito /></Shell>} />
-      <Route path="/gestionale/fornitori" element={<Shell><Fornitori /></Shell>} />
-      <Route path="/gestionale/commercialista" element={<Shell><Commercialista /></Shell>} />
-      <Route path="/gestionale/operatori" element={<Shell><Operatori /></Shell>} />
+      <Route path="/gestionale/media" element={<Shell><Gate label="Media del sito"><MediaSito /></Gate></Shell>} />
+      <Route path="/gestionale/fornitori" element={<Shell><Gate label="Fornitori e fatture"><Fornitori /></Gate></Shell>} />
+      <Route path="/gestionale/commercialista" element={<Shell><Gate label="Report commercialista"><Commercialista /></Gate></Shell>} />
+      <Route path="/gestionale/operatori" element={<Shell><Gate label="Operatori e turni"><Operatori /></Gate></Shell>} />
+      <Route path="/gestionale/sicurezza" element={<Shell><Sicurezza /></Shell>} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
+    </PasskeyProvider>
     </>
   );
 }

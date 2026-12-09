@@ -5,11 +5,11 @@ import Order from '../models/Order';
 import Product from '../models/Product';
 import SupplierInvoice from '../models/SupplierInvoice';
 import CashClosure from '../models/CashClosure';
-import { requireAuth, requireRole } from '../middleware/auth';
+import { requireAuth, requireRole, requireElevated } from '../middleware/auth';
 
 const router = Router();
 // Commercialista = report per il contabile: accessibile a admin e commercialista
-router.use(requireAuth, requireRole('admin', 'commercialista'));
+router.use(requireAuth, requireRole('admin', 'commercialista'), requireElevated);
 
 const periodo = (req: any) => {
   const { from, to } = req.query;
@@ -131,7 +131,7 @@ router.get('/csv', async (req, res) => {
 router.get('/stampa', async (req, res) => {
   const base = `${req.protocol}://${req.get('host')}`;
   const r = await fetch(`${base}/api/commercialista/riepilogo?from=${req.query.from || ''}&to=${req.query.to || ''}`, {
-    headers: { authorization: req.headers.authorization || '' },
+    headers: { authorization: req.headers.authorization || '', 'x-elevation': String(req.headers['x-elevation'] || '') },
   });
   const d: any = await r.json();
   const euro = (c: number) => `€ ${(c / 100).toFixed(2)}`;

@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import Operator from '../models/Operator';
 import Appointment from '../models/Appointment';
-import { requireAuth } from '../middleware/auth';
+import { requireAuth, requireElevated } from '../middleware/auth';
 
 const router = Router();
 
@@ -17,14 +17,14 @@ router.get('/all', requireAuth, async (_req, res) => {
   res.json(await Operator.find().sort({ ordine: 1, nome: 1 }));
 });
 
-router.post('/', requireAuth, async (req, res) => {
+router.post('/', requireAuth, requireElevated, async (req, res) => {
   const { nome, reparti, turni, descrizione, foto, mostraSito } = req.body || {};
   if (!nome) return res.status(400).json({ message: 'Nome obbligatorio' });
   const o = await Operator.create({ nome, reparti: reparti || [], turni, descrizione, foto, mostraSito });
   res.status(201).json(o);
 });
 
-router.put('/:id', requireAuth, async (req, res) => {
+router.put('/:id', requireAuth, requireElevated, async (req, res) => {
   const allowed = ['nome', 'reparti', 'attivo', 'ordine', 'turni', 'descrizione', 'foto', 'mostraSito'];
   const update: any = {};
   allowed.forEach(k => { if (req.body[k] !== undefined) update[k] = req.body[k]; });
@@ -34,7 +34,7 @@ router.put('/:id', requireAuth, async (req, res) => {
 });
 
 // POST /api/operators/:id/assenze — aggiungi/togli ferie (giorni YYYY-MM-DD)
-router.post('/:id/assenze', requireAuth, async (req, res) => {
+router.post('/:id/assenze', requireAuth, requireElevated, async (req, res) => {
   const { giorni, rimuovi } = req.body || {};
   if (!Array.isArray(giorni)) return res.status(400).json({ message: 'Elenco giorni obbligatorio' });
   const o = await Operator.findById(req.params.id);
@@ -47,7 +47,7 @@ router.post('/:id/assenze', requireAuth, async (req, res) => {
   res.json(o);
 });
 
-router.delete('/:id', requireAuth, async (req, res) => {
+router.delete('/:id', requireAuth, requireElevated, async (req, res) => {
   const n = await Appointment.countDocuments({ operator: req.params.id });
   if (n) return res.status(400).json({ message: `Impossibile eliminare: ha ${n} appuntamenti assegnati. Disattivalo.` });
   const o = await Operator.findByIdAndDelete(req.params.id);

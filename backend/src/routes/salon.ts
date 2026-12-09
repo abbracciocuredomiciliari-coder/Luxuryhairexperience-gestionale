@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import SalonConfig, { SALONE_DEFAULT } from '../models/SalonConfig';
-import { requireAuth } from '../middleware/auth';
+import { requireAuth, requireElevated } from '../middleware/auth';
 
 const router = Router();
 router.use(requireAuth);
@@ -14,7 +14,7 @@ router.get('/', async (_req, res) => {
 });
 
 // PUT /api/salon — salva i 7 giorni. turni[0]=dom … turni[6]=sab.
-router.put('/', async (req, res) => {
+router.put('/', requireElevated, async (req, res) => {
   const turni = req.body?.turni;
   if (!Array.isArray(turni) || turni.length !== 7) {
     return res.status(400).json({ message: 'Servono i 7 giorni della settimana' });

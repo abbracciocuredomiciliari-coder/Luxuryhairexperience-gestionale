@@ -1,10 +1,12 @@
 import { Router } from 'express';
 import CashMovement from '../models/CashMovement';
 import CashClosure from '../models/CashClosure';
-import { requireAuth } from '../middleware/auth';
+import { requireAuth, requireElevated } from '../middleware/auth';
 
 const router = Router();
-router.use(requireAuth);
+// Cassa = movimenti, totali e chiusure: tutta protetta da passkey.
+// Le vendite registrano gli incassi via /api/sales, non passano da qui.
+router.use(requireAuth, requireElevated);
 
 export const METODI = ['contanti', 'pos', 'mypos', 'bonifico'];
 export const REPARTI = ['parrucchiere', 'estetica', 'unghie', 'abbigliamento', 'altro'];
