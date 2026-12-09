@@ -62,6 +62,7 @@ export default function Dashboard() {
           <h3>Azioni rapide</h3>
           <div style={{ display: 'grid', gap: 10 }}>
             <Link to="/gestionale/agenda"><button className="btn" style={{ width: '100%' }}>＋ Nuovo appuntamento</button></Link>
+            <Link to="/gestionale/vendite"><button className="btn" style={{ width: '100%' }}>💶 Nuova vendita</button></Link>
             <Link to="/gestionale/clienti"><button className="btn alt" style={{ width: '100%' }}>✦ Nuova cartella cliente</button></Link>
             <Link to="/gestionale/ordini"><button className="btn alt" style={{ width: '100%' }}>☰ Gestisci ordini shop</button></Link>
             <Link to="/gestionale/cassa"><button className="btn alt" style={{ width: '100%' }}>▤ Apri cassa</button></Link>
