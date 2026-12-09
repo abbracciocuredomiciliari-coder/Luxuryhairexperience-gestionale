@@ -60,6 +60,7 @@ export default function Vendite() {
   const [posGruppo, setPosGruppo] = useState('donna'); // macro-categoria parrucchiere
   const [padOpen, setPadOpen] = useState(false);       // tastierino cassa libera
   const [scanOpen, setScanOpen] = useState(false);     // campo ricerca/scansione articolo
+  const [showStorico, setShowStorico] = useState(false); // storico vendite nascosto dietro il menu
 
   const apriSel = (tipo: 'prodotto' | 'servizio', item: any) => {
     setSel({ tipo, item });
@@ -173,12 +174,29 @@ export default function Vendite() {
           {elev
             ? (utile && <button className="btn alt sm" onClick={() => setShowUtile(v => !v)}>Utile articoli: {euro(utile.utileCent)}</button>)
             : <button className="btn alt sm" onClick={() => chiedi(() => setShowUtile(true))}>🔒 Utile</button>}
+          <button className="btn alt" onClick={() => setShowStorico(v => !v)}>{showStorico ? '▾ Chiudi storico' : '☰ Storico vendite'}</button>
           <button className="btn" onClick={() => setForm(v => !v)}>＋ Nuova vendita</button>
         </div>
       </div>
       <p className="muted small">I promemoria sono documenti interni <b>NON FISCALI</b>: il documento fiscale va emesso sul registratore telematico e il riferimento va annotato sulla vendita.</p>
       {err && <div className="err mb">{err}</div>}
       {msg && <div className="mb" style={{ background: '#eef7e9', border: '1px solid #bcd9a8', borderRadius: 8, padding: '10px 14px' }}>{msg}</div>}
+
+      {/* Solo l'ultima operazione resta a vista; il resto è nel menu Storico */}
+      {vendite.length > 0 && (
+        <div className="mPanel" style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+          <div style={{ flex: 1 }}>
+            <b>Ultima operazione — vendita n. {vendite[0].numero}</b>
+            <div className="muted small">
+              {new Date(vendite[0].createdAt).toLocaleDateString('it-IT')} {new Date(vendite[0].createdAt).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })}
+              {' · '}{vendite[0].righe.map((r: any) => `${r.quantita}× ${r.descrizione}`).join(', ')}
+              {' · '}{vendite[0].metodo}
+              {' · '}{vendite[0].stornata ? 'stornata' : vendite[0].rifFiscale?.numero ? `RT ${vendite[0].rifFiscale.numero}` : 'RT da annotare'}
+            </div>
+          </div>
+          <b style={{ fontSize: '1.3rem' }}>{euro(vendite[0].totaleCent)}</b>
+        </div>
+      )}
 
       {showUtile && utile && (
         <div className="mPanel">
@@ -329,7 +347,7 @@ export default function Vendite() {
         </div>
       )}
 
-      <table className="tbl">
+      {showStorico && <table className="tbl">
         <thead><tr><th>N.</th><th>Data</th><th>Voci</th><th>Metodo</th><th>Rif. fiscale</th><th className="r">Totale</th>{elev && <th className="r">Utile</th>}<th /></tr></thead>
         <tbody>
           {vendite.map(v => (
@@ -348,7 +366,7 @@ export default function Vendite() {
           ))}
           {!vendite.length && <tr><td colSpan={8} className="muted">Nessuna vendita registrata.</td></tr>}
         </tbody>
-      </table>
+      </table>}
     </div>
   );
 }
