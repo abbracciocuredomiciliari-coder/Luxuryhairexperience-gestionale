@@ -196,7 +196,7 @@ export default function Home() {
               <Link className="promo-card" to="/prenota?servizio=rebonding"><span className="promo-tag">ESCLUSIVA LUXURY</span><strong>REBONDING HAIR + piega</strong><span className="promo-price">32€</span></Link>
               <div className="promo-card"><span className="promo-tag">IN NEGOZIO</span><strong>ABBIGLIAMENTO</strong><span className="promo-price">−10%</span></div>
             </div>
-            <p className="promo-note">📅 A dicembre aperti <b>tutti i giorni, anche la domenica!</b> — Prenota online o al 351 417 5117</p>
+            <p className="promo-note">📅 A dicembre aperti <b>tutti i giorni, anche la domenica!</b> — Prenota online o al 393 315 2715</p>
           </div>
         </section>
 
@@ -333,8 +333,8 @@ export default function Home() {
             <p>Via Appia Nuova 287, Roma</p>
             <p className="muted">Un luogo dove capelli, colori e moda si incontrano.</p>
             <div className="visit-phones">
-              <a href="tel:+393514175117">📱 Cellulare <b>351 417 5117</b></a>
-              <a href="tel:+390601905242">☎ Fisso <b>06 01905242</b></a>
+              <a href="tel:+393933152715">📱 Cellulare <b>393 315 2715</b></a>
+              <a href="tel:+390664012441">☎ Fisso <b>06 6401 2441</b></a>
               <a href="https://wa.me/393933152715" target="_blank" rel="noopener">💬 WhatsApp <b>scrivici</b></a>
             </div>
             <a className="text-link" href="https://www.google.com/maps/search/?api=1&query=Via+Appia+Nuova+287+Roma" target="_blank" rel="noopener">Come raggiungerci <span>→</span></a>
@@ -347,12 +347,12 @@ export default function Home() {
         <a className="brand footer-brand" href="#home"><span className="brand-main">LUXURY<span className="brand-star">✦</span></span><span className="brand-sub">HAIR EXPERIENCE</span></a>
         <div className="footer-line"><p>Il tuo stile. La tua firma.</p><a href="#home">Torna su ↑</a></div>
         <div className="footer-bottom">
-          <span>© {new Date().getFullYear()} Luxury Hair Experience · Roma · Tel <a href="tel:+393514175117">351 417 5117</a> · <a href="tel:+390601905242">06 01905242</a></span>
+          <span>© {new Date().getFullYear()} Luxury Hair Experience · Roma · Tel <a href="tel:+393933152715">393 315 2715</a> · <a href="tel:+390664012441">06 6401 2441</a></span>
           <Link to="/gestionale/login">Area riservata</Link>
         </div>
       </footer>
 
-      <div className="mobilebar"><a href="#capelli">Salone</a><a href="#lavori">I nostri lavori</a><a href="tel:+393514175117">📞 Chiama</a><Link to="/prenota">Prenota →</Link></div>
+      <div className="mobilebar"><a href="#capelli">Salone</a><a href="#lavori">I nostri lavori</a><a href="tel:+393933152715">📞 Chiama</a><Link to="/prenota">Prenota →</Link></div>
 
       <CallFab />
 
