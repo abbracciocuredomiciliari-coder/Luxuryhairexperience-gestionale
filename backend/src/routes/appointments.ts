@@ -62,7 +62,10 @@ router.post('/', async (req, res) => {
   if (serviceId && !service) return res.status(404).json({ message: 'Servizio non trovato' });
   if (!client) return res.status(404).json({ message: 'Cliente non trovato' });
   const inizio = new Date(`${data}T${ora}:00`);
-  const fine = new Date(inizio.getTime() + (service?.durataMinuti || 60) * 60000);
+  // Durata del trattamento: blocco operatore inizio→fine. Se passata a mano
+  // (durataMinuti) vince sulla durata standard del servizio.
+  const durMin = Number(req.body.durataMinuti);
+  const fine = new Date(inizio.getTime() + (durMin > 0 ? durMin : (service?.durataMinuti || 60)) * 60000);
 
   let operatorDoc = null;
   if (operatorId) {
@@ -98,9 +101,11 @@ router.patch('/:id', async (req, res) => {
   // Ricalcolo inizio/fine se data/ora cambiano
   let nuovoInizio = app.data;
   if (data && ora) nuovoInizio = new Date(`${data}T${ora}:00`);
-  const durata = serviceId
-    ? (await Service.findById(serviceId))!.durataMinuti * 60000
-    : app.fine.getTime() - app.data.getTime();
+  const durata = Number(req.body.durataMinuti) > 0
+    ? Number(req.body.durataMinuti) * 60000
+    : serviceId
+      ? (await Service.findById(serviceId))!.durataMinuti * 60000
+      : app.fine.getTime() - app.data.getTime();
   const nuovaFine = new Date(nuovoInizio.getTime() + durata);
 
   const nuovoOp = operatorId !== undefined ? (operatorId || undefined) : app.operator;

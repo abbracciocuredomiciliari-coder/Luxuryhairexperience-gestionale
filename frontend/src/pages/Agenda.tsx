@@ -13,9 +13,10 @@ const TAG: Record<string, { t: string; c: string }> = {
 };
 
 export default function Agenda() {
-  const [vista, setVista] = useState<'giorno' | 'settimana'>('giorno');
+  const [vista, setVista] = useState<'giorno' | 'settimana' | 'mese'>('giorno');
   const [giorno, setGiorno] = useState(dstr(new Date()));
   const [weekStart, setWeekStart] = useState(() => { const d = new Date(); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d; });
+  const [mese, setMese] = useState(() => { const d = new Date(); d.setDate(1); return d; });
   const [fReparto, setFReparto] = useState('');
   const [fOperatore, setFOperatore] = useState('');
 
@@ -25,7 +26,7 @@ export default function Agenda() {
   const [clienti, setClienti] = useState<any[]>([]);
   const [sel, setSel] = useState<any | null>(null);
   const [form, setForm] = useState(false);
-  const [nuovo, setNuovo] = useState({ clientId: '', serviceId: '', operatorId: '', data: dstr(new Date()), ora: '', note: '' });
+  const [nuovo, setNuovo] = useState({ clientId: '', serviceId: '', operatorId: '', data: dstr(new Date()), ora: '', durataMinuti: '60', note: '' });
   const [cercaCli, setCercaCli] = useState('');
   const [nuovoCli, setNuovoCli] = useState({ firstName: '', lastName: '', phone: '' });
   const [cliForm, setCliForm] = useState(false);
@@ -33,8 +34,22 @@ export default function Agenda() {
   const [err, setErr] = useState('');
 
   const giorni = useMemo(() => Array.from({ length: 7 }, (_, i) => { const d = new Date(weekStart); d.setDate(d.getDate() + i); return d; }), [weekStart]);
-  const from = vista === 'giorno' ? giorno : dstr(giorni[0]);
-  const to = vista === 'giorno' ? giorno : dstr(giorni[6]);
+
+  // Settimane che coprono il mese visibile (griglia lun–dom)
+  const settimaneMese = useMemo(() => {
+    const primo = new Date(mese.getFullYear(), mese.getMonth(), 1);
+    const ultimo = new Date(mese.getFullYear(), mese.getMonth() + 1, 0);
+    const start = new Date(primo); start.setDate(1 - ((primo.getDay() + 6) % 7));
+    const weeks: Date[][] = [];
+    const d = new Date(start);
+    do {
+      weeks.push(Array.from({ length: 7 }, () => { const x = new Date(d); d.setDate(d.getDate() + 1); return x; }));
+    } while (d <= ultimo);
+    return weeks;
+  }, [mese]);
+
+  const from = vista === 'giorno' ? giorno : vista === 'settimana' ? dstr(giorni[0]) : dstr(settimaneMese[0][0]);
+  const to = vista === 'giorno' ? giorno : vista === 'settimana' ? dstr(giorni[6]) : dstr(settimaneMese[settimaneMese.length - 1][6]);
 
   const carica = () => {
     const params: any = { from, to };
@@ -77,7 +92,7 @@ export default function Agenda() {
   const crea = async () => {
     setErr('');
     try {
-      await api.post('/appointments', nuovo);
+      await api.post('/appointments', { ...nuovo, durataMinuti: Number(nuovo.durataMinuti) || undefined });
       setForm(false); setNuovo({ ...nuovo, ora: '', note: '' }); carica();
     } catch (e: any) { setErr(e?.response?.data?.message || 'Errore creazione'); }
   };
@@ -91,7 +106,8 @@ export default function Agenda() {
   };
   const sposta = (n: number) => {
     if (vista === 'giorno') { const d = new Date(giorno + 'T12:00:00'); d.setDate(d.getDate() + n); setGiorno(dstr(d)); }
-    else { const d = new Date(weekStart); d.setDate(d.getDate() + n * 7); setWeekStart(d); }
+    else if (vista === 'settimana') { const d = new Date(weekStart); d.setDate(d.getDate() + n * 7); setWeekStart(d); }
+    else setMese(new Date(mese.getFullYear(), mese.getMonth() + n, 1));
   };
 
   const opsVista = operatori.filter(o => o.attivo && (!fReparto || o.reparti?.includes(fReparto)) && (!fOperatore || o._id === fOperatore));
@@ -104,12 +120,15 @@ export default function Agenda() {
           <div className="seg">
             <button className={vista === 'giorno' ? 'on' : ''} onClick={() => setVista('giorno')}>Giorno</button>
             <button className={vista === 'settimana' ? 'on' : ''} onClick={() => setVista('settimana')}>Settimana</button>
+            <button className={vista === 'mese' ? 'on' : ''} onClick={() => setVista('mese')}>Mese</button>
           </div>
           <button className="btn alt sm" onClick={() => sposta(-1)}>‹</button>
           <strong>
             {vista === 'giorno'
               ? new Date(giorno + 'T12:00:00').toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' })
-              : `${giorni[0].toLocaleDateString('it-IT', { day: 'numeric', month: 'long' })} — ${giorni[6].toLocaleDateString('it-IT', { day: 'numeric', month: 'long' })}`}
+              : vista === 'settimana'
+                ? `${giorni[0].toLocaleDateString('it-IT', { day: 'numeric', month: 'long' })} — ${giorni[6].toLocaleDateString('it-IT', { day: 'numeric', month: 'long' })}`
+                : mese.toLocaleDateString('it-IT', { month: 'long', year: 'numeric' })}
           </strong>
           <button className="btn alt sm" onClick={() => sposta(1)}>›</button>
           {vista === 'giorno' && <input type="date" value={giorno} onChange={e => setGiorno(e.target.value)} className="datepick" />}
@@ -151,7 +170,10 @@ export default function Agenda() {
               </select>
             </div>
             <div className="field"><span>Servizio</span>
-              <select value={nuovo.serviceId} onChange={e => setNuovo({ ...nuovo, serviceId: e.target.value, operatorId: '', ora: '' })}>
+              <select value={nuovo.serviceId} onChange={e => {
+                const s = servizi.find(x => x._id === e.target.value);
+                setNuovo({ ...nuovo, serviceId: e.target.value, operatorId: '', ora: '', durataMinuti: s ? String(s.durataMinuti) : nuovo.durataMinuti });
+              }}>
                 <option value="">— si decide in negozio —</option>
                 {servizi.filter(s => s.attivo).map(s => <option key={s._id} value={s._id}>{s.nome} ({s.reparto} · {s.durataMinuti}′)</option>)}
               </select>
@@ -167,6 +189,13 @@ export default function Agenda() {
             </div>
             <div className="field"><span>Ora inizio</span>
               <input type="time" value={nuovo.ora} onChange={e => setNuovo({ ...nuovo, ora: e.target.value })} list="slot-op" />
+            </div>
+            <div className="field"><span>Durata blocco (min)</span>
+              <input type="number" min={10} step={15} value={nuovo.durataMinuti}
+                onChange={e => setNuovo({ ...nuovo, durataMinuti: e.target.value })} />
+              {nuovo.ora && Number(nuovo.durataMinuti) > 0 && (
+                <small className="muted">blocca l'operatore {nuovo.ora} → {new Date(new Date(`2000-01-01T${nuovo.ora}:00`).getTime() + Number(nuovo.durataMinuti) * 60000).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })}</small>
+              )}
             </div>
             <div className="field wide"><span>Note / servizio richiesto</span>
               <input placeholder="Es. taglio + colpo di sole — se non ha scelto dal listino" value={nuovo.note} onChange={e => setNuovo({ ...nuovo, note: e.target.value })} />
@@ -221,9 +250,29 @@ export default function Agenda() {
               <div className="numero">{g.getDate()}</div>
               {delGiorno(g).map(a => (
                 <div key={a._id} className={`appt ${TAG[a.stato]?.c || ''}`} onClick={() => setSel(a)}>
-                  <b>{fmtOra(a.data)} {a.operator?.nome || '?'}</b>
+                  <b>{fmtOra(a.data)}–{fmtOra(a.fine)} {a.operator?.nome || '?'}</b>
                   {a.client?.firstName}
                   <small>{a.service?.nome || a.note || 'Da definire'}</small>
+                </div>
+              ))}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Vista MESE: griglia settimane × giorni */}
+      {vista === 'mese' && (
+        <div className="cal-month">
+          {['Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab', 'Dom'].map(g => <div key={g} className="cal-month-hd">{g}</div>)}
+          {settimaneMese.flat().map(g => (
+            <div key={dstr(g)}
+              className={`cal-mday ${g.getMonth() !== mese.getMonth() ? 'fuori' : ''} ${dstr(g) === dstr(new Date()) ? 'oggi' : ''}`}
+              onClick={() => { setGiorno(dstr(g)); setVista('giorno'); }} title="Apri il giorno">
+              <div className="mday-num">{g.getDate()}</div>
+              {delGiorno(g).map(a => (
+                <div key={a._id} className={`appt mini ${TAG[a.stato]?.c || ''}`}
+                  onClick={e => { e.stopPropagation(); setSel(a); }}>
+                  <b>{fmtOra(a.data)}–{fmtOra(a.fine)}</b> {a.client?.firstName} {a.operator?.nome ? `· ${a.operator.nome}` : ''}
                 </div>
               ))}
             </div>
