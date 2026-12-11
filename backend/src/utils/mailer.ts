@@ -129,6 +129,20 @@ export const mailAuguriCompleanno = (p: { to: string; nome: string; codice: stri
     Prenota la tua piega su <a href="${SITE}/prenota" style="color:#7d1d4e">${SITE.replace(/^https?:\/\//, '')}/prenota</a> o al 351 417 5117.</p>
     <p style="font-size:13px;color:#8a7c67">Con affetto,<br>lo staff di Luxury Hair Experience ✂️</p>`));
 
+// ── Buono spesa da reso/cambio ────────────────────────────────────
+export const mailBuonoNegozio = (p: { to: string; nome: string; codice: string; importoCent: number; descrizione?: string }) =>
+  invia(p.to, `Il tuo buono di ${euro(p.importoCent)} — Luxury Hair Experience`, cornice(
+    `Ecco il tuo buono spesa${p.nome ? `, ${esc(p.nome)}` : ''}`,
+    `<p>Per il reso di <b>${esc(p.descrizione || 'un articolo')}</b> ti abbiamo emesso un credito da spendere in negozio:</p>
+    <div style="background:linear-gradient(135deg,#6f1146,#a02868);border:2px solid #d4af37;border-radius:14px;padding:18px 24px;text-align:center;margin:18px 0">
+      <div style="font-size:12px;letter-spacing:2px;color:#f0c75e">BUONO SPESA</div>
+      <div style="font-family:Georgia,serif;font-size:22px;color:#fdf6e7;margin:8px 0">${euro(p.importoCent)}</div>
+      <div style="font-size:24px;font-weight:bold;color:#f0c75e;letter-spacing:1px">${esc(p.codice)}</div>
+    </div>
+    <p style="font-size:13px">Mostra il codice in cassa su <b>abbigliamento e servizi</b> — vale anche solo in parte: quello che non usi resta sul buono per la prossima volta.<br>
+    Prenota su <a href="${SITE}/prenota" style="color:#7d1d4e">${SITE.replace(/^https?:\/\//, '')}/prenota</a> o al 351 417 5117.</p>
+    <p style="font-size:13px;color:#8a7c67">Ti aspettiamo,<br>lo staff di Luxury Hair Experience ✂️</p>`));
+
 // ── Accesso cartella ─────────────────────────────────────────────
 
 export const mailLinkCartella = (to: string, nome: string, link: string) =>

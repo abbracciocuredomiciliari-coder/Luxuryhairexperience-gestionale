@@ -22,6 +22,12 @@ const saleSchema = new mongoose.Schema({
   ivaCent: { type: Number, default: 0 },             // quota IVA 22% scorporata dal totale
   utileCent: { type: Number, default: 0 },           // margine articoli: (vendita−acquisto)×q
   metodo: { type: String, default: 'contanti' },     // contanti | pos | mypos | bonifico
+  // Se parte (o tutto) l'importo è stato pagato con un buono da reso/cambio
+  buonoUsato: {
+    buono: { type: mongoose.Schema.Types.ObjectId, ref: 'Buono' },
+    codice: { type: String, default: '' },
+    importoCent: { type: Number, default: 0 },
+  },
   client: { type: mongoose.Schema.Types.ObjectId, ref: 'Client' },
   cashMovement: { type: mongoose.Schema.Types.ObjectId, ref: 'CashMovement' },
   // Documento fiscale emesso su registratore telematico esterno

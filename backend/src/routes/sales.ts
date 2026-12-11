@@ -1,9 +1,13 @@
 import { Router } from 'express';
+import crypto from 'crypto';
 import Sale from '../models/Sale';
 import Product from '../models/Product';
 import Order from '../models/Order';
 import CashMovement from '../models/CashMovement';
+import Buono from '../models/Buono';
 import { requireAuth, requireElevated } from '../middleware/auth';
+
+const nuovoCodiceBuono = () => `LUX-BUONO-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
 
 const router = Router();
 router.use(requireAuth);
@@ -85,11 +89,46 @@ async function scaricaRighe(righe: any[]) {
   }
 }
 
+// GET /api/sales/buono/:codice — quanto resta su un buono (cassa, serve a tutti)
+router.get('/buono/:codice', async (req, res) => {
+  const b = await Buono.findOne({ codice: String(req.params.codice).toUpperCase().trim() });
+  if (!b) return res.status(404).json({ message: 'Buono non trovato' });
+  res.json({ codice: b.codice, residuoCent: b.residuoCent, attivo: b.attivo, emessoIl: b.emessoIl, descrizione: b.origine?.descrizione });
+});
+
+// POST /api/sales/buono/:codice/email — manda il buono via email alla cliente
+// (per quando non si può stampare). {email, nome?}
+router.post('/buono/:codice/email', requireElevated, async (req, res) => {
+  const email = String(req.body?.email || '').toLowerCase().trim();
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return res.status(400).json({ message: 'Email non valida' });
+  const b = await Buono.findOne({ codice: String(req.params.codice).toUpperCase().trim() });
+  if (!b) return res.status(404).json({ message: 'Buono non trovato' });
+  const { mailBuonoNegozio, mailAttiva } = await import('../utils/mailer');
+  if (!mailAttiva()) return res.status(503).json({ message: 'SMTP non configurato — email disabilitate' });
+  await mailBuonoNegozio({ to: email, nome: String(req.body?.nome || ''), codice: b.codice, importoCent: b.residuoCent, descrizione: b.origine?.descrizione });
+  b.inviataA = email; b.inviataIl = new Date();
+  await b.save();
+  res.json({ ok: true, inviataA: email });
+});
+
+// GET /api/sales/buoni — elenco buoni emessi (passkey)
+router.get('/buoni', requireElevated, async (_req, res) => {
+  res.json(await Buono.find().populate('client', 'firstName lastName').sort({ emessoIl: -1 }).limit(100));
+});
+
 // POST /api/sales — vendita: scarico scorte + incasso automatico in cassa.
+// codiceBuono opzionale: il buono copre fino al suo residuo, la differenza
+// entra in cassa col metodo scelto (se il buono copre tutto, cassa = 0).
 router.post('/', async (req, res) => {
-  const { righe, metodo, clientId, note } = req.body || {};
+  const { righe, metodo, clientId, note, codiceBuono } = req.body || {};
   if (!Array.isArray(righe) || !righe.length) return res.status(400).json({ message: 'Righe vendita obbligatorie' });
   try {
+    // Validazione buono prima di toccare scorte/cassa
+    let buono: any = null, buonoCent = 0;
+    if (codiceBuono) {
+      buono = await Buono.findOne({ codice: String(codiceBuono).toUpperCase().trim(), attivo: true });
+      if (!buono) return res.status(404).json({ message: 'Buono non trovato o già esaurito' });
+    }
     // Snapshot costo acquisto sulle righe prodotto (utile storico stabile)
     for (const r of righe) {
       if (r.tipo === 'prodotto' && r.rifId && r.prezzoAcquistoCent === undefined) {
@@ -107,31 +146,46 @@ router.post('/', async (req, res) => {
     const utileCent = righe.reduce((s: number, r: any) => s + (r.tipo === 'prodotto' ? (r.prezzoCent - (r.prezzoAcquistoCent || 0)) * r.quantita : 0), 0);
     const reparto = righe.find((r: any) => r.reparto)?.reparto || 'altro';
 
+    // Quanto copre il buono (mai più del totale; il residuo resta sul buono)
+    if (buono) buonoCent = Math.min(buono.residuoCent, totaleCent);
+    const daIncassareCent = totaleCent - buonoCent;
+
     // Progressivo con retry su collisione dell'indice univoco
     let sale: any = null, lastErr: any = null;
     for (let tent = 0; tent < 3 && !sale; tent++) {
       const ultima = await Sale.findOne().sort({ numero: -1 });
       const numero = (ultima?.numero || 0) + 1;
-      const mov = await CashMovement.create({
-        tipo: 'entrata', reparto, metodo: metodo || 'contanti',
-        importoCent: totaleCent, nota: `Vendita n. ${numero}`,
-        automatico: true, collegamento: { tipo: 'sale' },
-      });
+      let mov: any = null;
+      if (daIncassareCent > 0) {
+        mov = await CashMovement.create({
+          tipo: 'entrata', reparto, metodo: metodo || 'contanti',
+          importoCent: daIncassareCent,
+          nota: `Vendita n. ${numero}${buono ? ` (buono ${buono.codice}: -€${(buonoCent / 100).toFixed(2)})` : ''}`,
+          automatico: true, collegamento: { tipo: 'sale' },
+        });
+      }
       try {
         sale = await Sale.create({
           numero, righe, totaleCent, ivaCent, utileCent, metodo: metodo || 'contanti',
-          client: clientId || undefined, note: note || '', cashMovement: mov._id,
+          client: clientId || undefined, note: note || '', cashMovement: mov?._id,
+          buonoUsato: buono ? { buono: buono._id, codice: buono.codice, importoCent: buonoCent } : undefined,
         });
-        mov.collegamento!.rifId = sale._id;
-        await mov.save();
+        if (mov) { mov.collegamento!.rifId = sale._id; await mov.save(); }
       } catch (e: any) {
-        await mov.deleteOne().catch(() => {});
+        if (mov) await mov.deleteOne().catch(() => {});
         if (e?.code !== 11000) throw e;
         lastErr = e;
       }
     }
     if (!sale) throw lastErr || new Error('Errore creazione vendita');
-    res.status(201).json(sale);
+
+    // Consumo del buono (solo a vendita riuscita)
+    if (buono) {
+      buono.residuoCent -= buonoCent;
+      if (buono.residuoCent <= 0) { buono.residuoCent = 0; buono.attivo = false; buono.esauritoIl = new Date(); }
+      await buono.save();
+    }
+    res.status(201).json({ ...sale.toObject(), buonoResiduoCent: buono ? buono.residuoCent : null });
   } catch (e: any) {
     res.status(e.status || 500).json({ message: e.message });
   }
@@ -178,8 +232,13 @@ router.post('/:id/storno', requireElevated, async (req, res) => {
 // rientra in giacenza (se articolo) e crea uscita cassa solo per quella riga.
 // quantita opzionale: di default storna tutta la riga; se minore, riduce la
 // quantità venduta. Se stornate tutte le righe, la vendita diventa 'stornata'.
+// POST /api/sales/:id/storno-riga — reso/cambio di UNA riga dello scontrino:
+// rientra in giacenza (se articolo) e poi due strade:
+//  · modalita 'cassa' (default) → esce l'importo dalla cassa
+//  · modalita 'buono'          → niente uscita cassa, si emette un buono
+//    spendibile in negozio (anche solo in parte: il residuo resta sul buono)
 router.post('/:id/storno-riga', requireElevated, async (req, res) => {
-  const { indice, quantita, motivo } = req.body || {};
+  const { indice, quantita, motivo, modalita } = req.body || {};
   try {
     const sale = await Sale.findById(req.params.id);
     if (!sale) return res.status(404).json({ message: 'Vendita non trovata' });
@@ -205,13 +264,25 @@ router.post('/:id/storno-riga', requireElevated, async (req, res) => {
     if (!attive.length) { sale.stornata = true; sale.stornataIl = new Date(); sale.motivoStorno = motivo || 'Reso di tutte le righe'; }
     await sale.save();
 
-    await CashMovement.create({
-      tipo: 'uscita', reparto: riga.reparto || 'altro', metodo: sale.metodo,
-      importoCent: riga.prezzoCent * qReso,
-      nota: `Reso riga vendita n. ${sale.numero} — ${qReso}× ${riga.descrizione}${motivo ? `: ${motivo}` : ''}`,
-      automatico: true, collegamento: { tipo: 'storno', rifId: sale._id },
-    });
-    res.json(sale);
+    let buonoEmesso: any = null;
+    if (modalita === 'buono') {
+      // Il cliente non prende i soldi: tiene un credito da spendere in negozio
+      buonoEmesso = await Buono.create({
+        codice: nuovoCodiceBuono(),
+        importoCent: riga.prezzoCent * qReso,
+        residuoCent: riga.prezzoCent * qReso,
+        origine: { sale: sale._id, descrizione: `${qReso}× ${riga.descrizione}`, motivo: motivo || '' },
+        client: sale.client || undefined,
+      });
+    } else {
+      await CashMovement.create({
+        tipo: 'uscita', reparto: riga.reparto || 'altro', metodo: sale.metodo,
+        importoCent: riga.prezzoCent * qReso,
+        nota: `Reso riga vendita n. ${sale.numero} — ${qReso}× ${riga.descrizione}${motivo ? `: ${motivo}` : ''}`,
+        automatico: true, collegamento: { tipo: 'storno', rifId: sale._id },
+      });
+    }
+    res.json({ sale, buono: buonoEmesso });
   } catch (e: any) {
     res.status(e.status || 500).json({ message: e.message });
   }

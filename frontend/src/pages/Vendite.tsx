@@ -135,17 +135,32 @@ export default function Vendite() {
   const totale = righe.reduce((s, r) => s + r.prezzoCent * r.quantita, 0);
   const ivaTotale = totale - Math.round(totale / 1.22);
 
+  // Buono negozio in pagamento: copre fino al residuo, il resto col metodo scelto
+  const [buonoCod, setBuonoCod] = useState('');
+  const [buonoInfo, setBuonoInfo] = useState<any | null>(null);
+  const verificaBuono = async () => {
+    setErr('');
+    try {
+      const { data } = await api.get(`/sales/buono/${encodeURIComponent(buonoCod.trim())}`);
+      setBuonoInfo(data.attivo && data.residuoCent > 0 ? data : null);
+      if (!data.attivo || data.residuoCent <= 0) setErr('Buono esaurito');
+    } catch { setBuonoInfo(null); setErr('Buono non trovato'); }
+  };
+  const buonoCopre = buonoInfo ? Math.min(buonoInfo.residuoCent, totale) : 0;
+  const daIncassare = totale - buonoCopre;
+
   const conferma = async () => {
     setErr('');
     try {
-      const { data: v } = await api.post('/sales', { righe, metodo, note: nota });
+      const { data: v } = await api.post('/sales', { righe, metodo, note: nota, codiceBuono: buonoInfo ? buonoCod.trim() : undefined });
+      const residuoMsg = v?.buonoResiduoCent > 0 ? ` · sul buono restano ${euro(v.buonoResiduoCent)}` : '';
       if (scontrino && v?._id) {
         try {
           await api.post('/printer/enqueue', { saleId: v._id });
-          setMsg(`Vendita n. ${v.numero} — scontrino fiscale in coda alla RT 🧾`);
-        } catch { setMsg(`Vendita n. ${v.numero} registrata — scontrino NON accodato: verifica il ponte stampante`); }
-      }
-      setRighe([]); setNota(''); setForm(false); carica();
+          setMsg(`Vendita n. ${v.numero} — scontrino fiscale in coda alla RT 🧾${residuoMsg}`);
+        } catch { setMsg(`Vendita n. ${v.numero} registrata — scontrino NON accodato: verifica il ponte stampante${residuoMsg}`); }
+      } else setMsg(`Vendita n. ${v.numero} registrata${residuoMsg}`);
+      setRighe([]); setNota(''); setBuonoCod(''); setBuonoInfo(null); setForm(false); carica();
     } catch (e: any) { setErr(e?.response?.data?.message || 'Errore vendita'); }
   };
 
@@ -159,15 +174,20 @@ export default function Vendite() {
     catch (e: any) { setErr(e?.response?.data?.message || 'Errore storno'); }
   };
 
-  // Reso/cambio di una sola riga: rientra in giacenza e crea uscita solo per quella
+  // Reso/cambio di una sola riga: rientra in giacenza e poi si sceglie
+  // tra rimborso in cassa e buono spendibile in negozio (codice LUX-BUONO-…)
   const [resoV, setResoV] = useState<any | null>(null);
   const [resoQ, setResoQ] = useState<Record<number, number>>({});
-  const stornaRiga = async (v: any, i: number, r: any) => {
+  const [buonoEmesso, setBuonoEmesso] = useState<any | null>(null);
+  const [buonoMail, setBuonoMail] = useState('');
+  const [buonoMailInvio, setBuonoMailInvio] = useState(false);
+  const stornaRiga = async (v: any, i: number, r: any, modalita: 'cassa' | 'buono') => {
     const q = Math.min(Math.max(1, resoQ[i] || r.quantita), r.quantita);
     const motivo = window.prompt(`Reso ${q}× ${r.descrizione} da vendita n. ${v.numero} — motivo (es. cambio taglia):`);
     if (motivo === null) return;
     try {
-      await api.post(`/sales/${v._id}/storno-riga`, { indice: i, quantita: q, motivo });
+      const { data } = await api.post(`/sales/${v._id}/storno-riga`, { indice: i, quantita: q, motivo, modalita });
+      if (data?.buono) setBuonoEmesso(data.buono);
       setResoV(null); setResoQ({}); carica();
     } catch (e: any) { setErr(e?.response?.data?.message || 'Errore reso'); }
   };
@@ -348,11 +368,20 @@ export default function Vendite() {
               <div className="row between mt wrap">
                 <div className="row">
                   <select value={metodo} onChange={e => setMetodo(e.target.value)}>{METODI.map(m => <option key={m}>{m}</option>)}</select>
+                  <input placeholder="🎟 Codice buono (LUX-…)" style={{ width: 190 }} value={buonoCod}
+                    onChange={e => { setBuonoCod(e.target.value.toUpperCase()); setBuonoInfo(null); }}
+                    onKeyDown={e => { if (e.key === 'Enter' && buonoCod.trim()) verificaBuono(); }} />
+                  {buonoCod.trim() && !buonoInfo && <button className="btn alt sm" onClick={verificaBuono}>Applica buono</button>}
+                  {buonoInfo && <button className="linkbtn" onClick={() => { setBuonoCod(''); setBuonoInfo(null); }}>✕ togli buono</button>}
                   <input placeholder="Nota" value={nota} onChange={e => setNota(e.target.value)} />
                 </div>
                 <div className="row"><span className="muted small">di cui IVA {euro(ivaTotale)}</span>
                   <label className="checkrow"><input type="checkbox" checked={scontrino} onChange={e => setScontrino(e.target.checked)} /> 🧾 Scontrino fiscale RT</label>
-                  <b style={{ fontSize: 20 }}>Totale {euro(totale)}</b>
+                  {buonoInfo
+                    ? <><b style={{ fontSize: 20 }}>Totale {euro(totale)}</b>
+                        <span className="tag">🎟 −{euro(buonoCopre)} da buono</span>
+                        <b style={{ fontSize: 20 }}>{daIncassare > 0 ? `Da incassare ${euro(daIncassare)}` : 'Coperto dal buono ✓'}</b></>
+                    : <b style={{ fontSize: 20 }}>Totale {euro(totale)}</b>}
                   <button className="btn paga" onClick={conferma}>💶 PAGA · Incassa e registra</button></div>
               </div>
             </>
@@ -371,15 +400,15 @@ export default function Vendite() {
                 <span key={i} style={r.stornata ? { textDecoration: 'line-through', opacity: .55 } : undefined}>
                   {r.quantita}× {r.descrizione}{r.stornata ? ' (resi)' : ''}</span>
               )).reduce((p: any[], c: any, i: number) => i ? [...p, ', ', c] : [c], [])}</td>
-              <td>{v.metodo}</td>
+              <td>{v.metodo}{v.buonoUsato?.importoCent ? ` + buono` : ''}</td>
               <td>{v.stornata ? <span className="tag off">stornata</span>
                 : v.rifFiscale?.numero ? <span className="tag">RT {v.rifFiscale.numero}</span>
                 : <button className="linkbtn" onClick={() => rifFiscale(v)}>annota RT</button>}</td>
               <td className="r">{euro(v.totaleCent)}</td>
               {elev && <td className="r">{v.utileCent ? euro(v.utileCent) : '—'}</td>}
               <td className="nowrap">{!v.stornata && <>
-                <button className="linkbtn" onClick={() => chiedi(() => setResoV(v))}>{elev ? '↩ reso' : '🔒 reso'}</button>
-                <button className="linkbtn neg" onClick={() => chiedi(() => storna(v))}>{elev ? 'storno' : '🔒 storno'}</button>
+                <button className="linkbtn" onClick={() => chiedi(() => setResoV(v))}>{elev ? '⇄ reso/cambio' : '🔒 reso/cambio'}</button>
+                <button className="linkbtn neg" onClick={() => chiedi(() => storna(v))}>{elev ? '✕ storno totale' : '🔒 storno totale'}</button>
               </>}</td>
             </tr>
           ))}
@@ -395,7 +424,7 @@ export default function Vendite() {
           </div>
           <p className="muted small">Scegli quale articolo torna indietro: <b>rientra in giacenza</b> e in cassa esce solo l'importo di quella riga. Le altre righe dello scontrino restano valide.</p>
           <table className="tbl">
-            <thead><tr><th>Articolo</th><th className="r">Qtà venduta</th><th className="r">Prezzo</th><th className="r">Da rendere</th><th /></tr></thead>
+            <thead><tr><th>Articolo</th><th className="r">Qtà venduta</th><th className="r">Prezzo</th><th className="r">Da rendere</th><th className="r" colSpan={2}>Il cliente sceglie…</th></tr></thead>
             <tbody>{resoV.righe.map((r: any, i: number) => (
               <tr key={i} style={r.stornata ? { opacity: .5 } : undefined}>
                 <td>{r.descrizione} {r.tipo !== 'prodotto' && <small className="muted">({r.tipo} — niente magazzino)</small>}</td>
@@ -405,15 +434,50 @@ export default function Vendite() {
                   ? <input type="number" min={1} max={r.quantita} style={{ width: 60, textAlign: 'right' }}
                       value={resoQ[i] ?? r.quantita} onChange={e => setResoQ({ ...resoQ, [i]: Number(e.target.value) })} />
                   : r.quantita)}</td>
-                <td>{r.stornata
-                  ? <span className="tag off">già resa</span>
-                  : <button className="btn alt sm" onClick={() => stornaRiga(resoV, i, r)}>↩ Reso — rientra in giacenza</button>}</td>
+                {r.stornata
+                  ? <td colSpan={2}><span className="tag off">già resa</span></td>
+                  : <>
+                    <td><button className="btn alt sm" onClick={() => stornaRiga(resoV, i, r, 'cassa')}>💶 Rimborso</button></td>
+                    <td><button className="btn sm" onClick={() => stornaRiga(resoV, i, r, 'buono')}>🎟 Buono negozio</button></td>
+                  </>}
               </tr>
             ))}</tbody>
           </table>
+          <p className="muted small">
+            <b>💶 Rimborso</b> = escono i soldi dalla cassa · <b>🎟 Buono</b> = il cliente tiene un credito con codice da spendere in negozio (anche in un secondo momento o su un articolo diverso).
+          </p>
           <div className="row between mt">
-            <span className="muted small">Per annullare TUTTO lo scontrino usa "storno".</span>
+            <span className="muted small">Per annullare TUTTO lo scontrino usa "storno totale".</span>
             <button className="btn danger sm" onClick={() => { setResoV(null); storna(resoV); }}>Storna tutta la vendita</button>
+          </div>
+        </div>
+      )}
+
+      {buonoEmesso && (
+        <div className="mPanel" style={{ border: '2px solid #d4af37', background: '#fdf9f0' }}>
+          <div className="row between">
+            <h3 style={{ marginTop: 0 }}>🎟 Buono negozio emesso</h3>
+            <button className="btn alt sm" onClick={() => setBuonoEmesso(null)}>✕ Chiudi</button>
+          </div>
+          <div style={{ background: 'linear-gradient(135deg,#6f1146,#a02868)', borderRadius: 12, padding: '16px 22px', textAlign: 'center', color: '#fdf6e7', maxWidth: 360 }}>
+            <div style={{ fontSize: 11, letterSpacing: 2, color: '#f0c75e' }}>BUONO SPESA · {euro(buonoEmesso.residuoCent)}</div>
+            <div style={{ fontSize: 24, fontWeight: 'bold', letterSpacing: 1, margin: '6px 0' }}>{buonoEmesso.codice}</div>
+            <div style={{ fontSize: 12, opacity: .85 }}>{buonoEmesso.origine?.descrizione}</div>
+          </div>
+          <p className="small">Il cliente lo spende in cassa: al PAGA scrivete il codice nel campo "🎟 Buono" — copre fino a {euro(buonoEmesso.residuoCent)}, la differenza si incassa normalmente.</p>
+          <div className="row" style={{ gap: 8 }}>
+            <button className="btn alt sm" onClick={() => { navigator.clipboard?.writeText(buonoEmesso.codice); alert('Codice copiato'); }}>📋 Copia codice</button>
+            <input type="email" placeholder="✉️ email cliente (se non puoi stampare)" style={{ minWidth: 250 }} value={buonoMail} onChange={e => setBuonoMail(e.target.value)} />
+            <button className="btn sm" disabled={!buonoMail.includes('@') || buonoMailInvio}
+              onClick={async () => {
+                setBuonoMailInvio(true); setErr('');
+                try {
+                  await api.post(`/sales/buono/${buonoEmesso.codice}/email`, { email: buonoMail.trim(), nome: resoV?.client?.firstName || '' });
+                  setMsg(`Buono ${buonoEmesso.codice} inviato a ${buonoMail.trim()} ✉️`);
+                  setBuonoMail('');
+                } catch (e: any) { setErr(e?.response?.data?.message || 'Errore invio email'); }
+                setBuonoMailInvio(false);
+              }}>{buonoMailInvio ? 'Invio…' : '✉️ Invia buono'}</button>
           </div>
         </div>
       )}
