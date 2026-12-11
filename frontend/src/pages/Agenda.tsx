@@ -28,7 +28,7 @@ export default function Agenda() {
   const [form, setForm] = useState(false);
   const [nuovo, setNuovo] = useState({ clientId: '', serviceId: '', operatorId: '', data: dstr(new Date()), ora: '', durataMinuti: '60', note: '' });
   const [cercaCli, setCercaCli] = useState('');
-  const [nuovoCli, setNuovoCli] = useState({ firstName: '', lastName: '', phone: '' });
+  const [nuovoCli, setNuovoCli] = useState({ firstName: '', lastName: '', phone: '', origine: 'salone', operatoreOrigine: '' });
   const [cliForm, setCliForm] = useState(false);
   const [slots, setSlots] = useState<{ ora: string; libera: boolean }[]>([]);
   const [err, setErr] = useState('');
@@ -81,10 +81,13 @@ export default function Agenda() {
   const creaCliente = async () => {
     if (!nuovoCli.firstName.trim()) return;
     try {
-      const { data: c } = await api.post('/clients', { firstName: nuovoCli.firstName.trim(), lastName: nuovoCli.lastName.trim(), phone: nuovoCli.phone.trim() });
+      const { data: c } = await api.post('/clients', {
+        firstName: nuovoCli.firstName.trim(), lastName: nuovoCli.lastName.trim(), phone: nuovoCli.phone.trim(),
+        origine: nuovoCli.origine, operatoreOrigine: nuovoCli.origine === 'operatore' ? nuovoCli.operatoreOrigine : undefined,
+      });
       setClienti([c, ...clienti]);
       setNuovo({ ...nuovo, clientId: c._id });
-      setNuovoCli({ firstName: '', lastName: '', phone: '' });
+      setNuovoCli({ firstName: '', lastName: '', phone: '', origine: 'salone', operatoreOrigine: '' });
       setCliForm(false); setErr('');
     } catch (e: any) { setErr(e?.response?.data?.message || 'Errore creazione cliente'); }
   };
@@ -98,6 +101,13 @@ export default function Agenda() {
   };
   const setStato = async (a: any, stato: string) => {
     try { await api.patch(`/appointments/${a._id}/stato`, { stato }); setSel(null); carica(); } catch { /* noop */ }
+  };
+  const nomeOp = (ref: any) => operatori.find(o => String(o._id) === String(ref?._id || ref))?.nome || '—';
+  const acquisisci = async (a: any) => {
+    try {
+      await api.patch(`/clients/${a.client._id}/acquisizione`, { operatoreId: a.operator?._id || a.operator });
+      setSel(null); carica();
+    } catch (e: any) { setErr(e?.response?.data?.message || 'Errore acquisizione'); }
   };
   const elimina = async (a: any) => {
     if (!confirm(`Eliminare definitivamente l'appuntamento di ${a.client?.firstName || 'questo cliente'} del ${new Date(a.data).toLocaleDateString('it-IT')}?`)) return;
@@ -162,6 +172,11 @@ export default function Agenda() {
                   <input placeholder="Nome *" value={nuovoCli.firstName} onChange={e => setNuovoCli({ ...nuovoCli, firstName: e.target.value })} style={{ minWidth: 120 }} />
                   <input placeholder="Cognome" value={nuovoCli.lastName} onChange={e => setNuovoCli({ ...nuovoCli, lastName: e.target.value })} style={{ minWidth: 120 }} />
                   <input placeholder="Telefono (se ce lo lascia)" value={nuovoCli.phone} onChange={e => setNuovoCli({ ...nuovoCli, phone: e.target.value })} style={{ minWidth: 140 }} />
+                  <select value={nuovoCli.origine === 'operatore' ? nuovoCli.operatoreOrigine : 'salone'}
+                    onChange={e => setNuovoCli({ ...nuovoCli, origine: e.target.value === 'salone' ? 'salone' : 'operatore', operatoreOrigine: e.target.value === 'salone' ? '' : e.target.value })}>
+                    <option value="salone">Nuova del salone</option>
+                    {operatori.filter(o => o.attivo).map(o => <option key={o._id} value={o._id}>Cliente di {o.nome}</option>)}
+                  </select>
                   <button type="button" className="btn sm" onClick={creaCliente} disabled={!nuovoCli.firstName.trim()}>Crea e seleziona</button>
                 </div>
               )}
@@ -289,8 +304,24 @@ export default function Agenda() {
           <p className="small">
             {sel.service?.nome || 'Servizio da definire in negozio'} · {fmtOra(sel.data)}–{fmtOra(sel.fine)}{sel.service || sel.prezzo ? ` · € ${Number(sel.prezzo ?? sel.service?.prezzo).toFixed(2)}` : ''}
             <br />Operatore: {sel.operator?.nome || 'da assegnare'} · reparto {sel.reparto} · origine {sel.origine}
+            {sel.client && (
+              <><br />Cliente:{' '}
+                {sel.client.origine === 'operatore' && sel.client.operatoreOrigine
+                  ? <>originaria di <b>{nomeOp(sel.client.operatoreOrigine)}</b> (resta sua anche se assegnata ad altri)</>
+                  : sel.client.acquisitaDa
+                    ? <>del salone — acquisita da <b>{nomeOp(sel.client.acquisitaDa)}</b></>
+                    : 'del salone'}
+              </>
+            )}
             {sel.note && <><br />Note: {sel.note}</>}
           </p>
+          {sel.client && sel.client.origine !== 'operatore' && !sel.client.acquisitaDa && sel.operator && (
+            <div className="row mb">
+              <button className="btn alt sm" onClick={() => acquisisci(sel)}>
+                ★ È diventata cliente di {sel.operator?.nome}
+              </button>
+            </div>
+          )}
           {!sel.service && (
             <div className="row mb">
               <span className="small muted">Abbina il servizio scelto in negozio:</span>

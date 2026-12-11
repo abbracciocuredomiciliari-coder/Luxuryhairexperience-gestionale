@@ -10,7 +10,7 @@ const router = Router();
 router.use(requireAuth);
 
 const POPULATE = [
-  { path: 'client', select: 'firstName lastName email phone' },
+  { path: 'client', select: 'firstName lastName email phone origine operatoreOrigine acquisitaDa' },
   { path: 'service', select: 'nome categoria reparto durataMinuti prezzo' },
   { path: 'operator', select: 'nome reparti' },
 ];

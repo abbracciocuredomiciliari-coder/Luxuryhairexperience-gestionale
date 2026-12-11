@@ -18,6 +18,15 @@ const clientSchema = new mongoose.Schema({
     allergie: { type: String, default: '' },
     preferenze: { type: String, default: '' },
   },
+  // Origine cliente: 'salone' = nuova cliente del salone, 'operatore' = già
+  // cliente di un operatore. operatoreOrigine resta FISSO: anche se poi viene
+  // assegnata ad altri operatori, rimane cliente originaria di chi l'ha portata.
+  origine: { type: String, enum: ['salone', 'operatore'], default: 'salone' },
+  operatoreOrigine: { type: mongoose.Schema.Types.ObjectId, ref: 'Operator', default: null },
+  // Cliente del salone che un operatore ha "conquistato": origine resta
+  // 'salone' ma qui si segna chi l'ha fatta diventare sua cliente.
+  acquisitaDa: { type: mongoose.Schema.Types.ObjectId, ref: 'Operator', default: null },
+  acquisitaIl: { type: Date },
   // Token di accesso alla cartella (link magico). Ruotato a ogni richiesta.
   accessToken: { type: String, default: '', index: true },
   accessTokenScade: { type: Date },

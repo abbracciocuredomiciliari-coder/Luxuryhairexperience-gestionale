@@ -30,13 +30,16 @@ router.get('/', async (req, res) => {
       ] }
     : {};
   const elev = await isElevated(req);
-  const lista = await Client.find(filter).select('-accessToken').sort({ createdAt: -1 }).limit(200);
+  const lista = await Client.find(filter).select('-accessToken')
+    .populate('operatoreOrigine', 'nome').populate('acquisitaDa', 'nome')
+    .sort({ createdAt: -1 }).limit(200);
   res.json(lista.map(c => maskContatti(c, elev)));
 });
 
 // GET /api/clients/:id — cartella completa + storico appuntamenti
 router.get('/:id', async (req, res) => {
-  const client = await Client.findById(req.params.id).select('-accessToken');
+  const client = await Client.findById(req.params.id).select('-accessToken')
+    .populate('operatoreOrigine', 'nome').populate('acquisitaDa', 'nome');
   if (!client) return res.status(404).json({ message: 'Cliente non trovato' });
   const appuntamenti = await Appointment.find({ client: client._id })
     .populate('service', 'nome categoria durataMinuti prezzo')
@@ -46,7 +49,7 @@ router.get('/:id', async (req, res) => {
 
 // POST /api/clients — nuova cartella manuale
 router.post('/', async (req, res) => {
-  const { firstName, lastName, email, phone, notes, consensoPrivacy } = req.body || {};
+  const { firstName, lastName, email, phone, notes, consensoPrivacy, origine, operatoreOrigine } = req.body || {};
   if (!firstName) return res.status(400).json({ message: 'Nome obbligatorio' });
   if (email) {
     const exists = await Client.findOne({ email: String(email).toLowerCase() });
@@ -55,8 +58,31 @@ router.post('/', async (req, res) => {
   const c = await Client.create({
     firstName, lastName, email: String(email || '').toLowerCase(), phone, notes,
     consensoPrivacy: !!consensoPrivacy, consensoPrivacyIl: consensoPrivacy ? new Date() : undefined,
+    origine: origine === 'operatore' && operatoreOrigine ? 'operatore' : 'salone',
+    operatoreOrigine: origine === 'operatore' && operatoreOrigine ? operatoreOrigine : null,
   });
   res.status(201).json(c);
+});
+
+// PATCH /api/clients/:id/acquisizione — l'operatore ha fatto diventare sua una
+// cliente del salone: si segna acquisitaDa ma l'origine resta 'salone'.
+// { rimuovi: true } annulla l'acquisizione.
+router.patch('/:id/acquisizione', async (req, res) => {
+  const c = await Client.findById(req.params.id);
+  if (!c) return res.status(404).json({ message: 'Cliente non trovato' });
+  if (req.body?.rimuovi) {
+    c.acquisitaDa = null as any; c.acquisitaIl = undefined as any;
+  } else {
+    const { operatoreId } = req.body || {};
+    if (!operatoreId) return res.status(400).json({ message: 'Operatore obbligatorio' });
+    if (c.origine === 'operatore') {
+      return res.status(400).json({ message: 'La cliente è già originaria di un operatore' });
+    }
+    c.acquisitaDa = operatoreId;
+    c.acquisitaIl = new Date();
+  }
+  await c.save();
+  res.json(await c.populate([{ path: 'operatoreOrigine', select: 'nome' }, { path: 'acquisitaDa', select: 'nome' }]));
 });
 
 // PATCH /api/clients/:id — aggiorna anagrafica/profilo/note

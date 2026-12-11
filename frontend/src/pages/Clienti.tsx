@@ -7,22 +7,30 @@ export default function Clienti() {
   const nav = useNavigate();
   const { elev, chiedi } = usePasskey();
   const [clienti, setClienti] = useState<any[]>([]);
+  const [operatori, setOperatori] = useState<any[]>([]);
   const [q, setQ] = useState('');
   const [form, setForm] = useState(false);
-  const [nuovo, setNuovo] = useState({ firstName: '', lastName: '', email: '', phone: '', notes: '', consensoPrivacy: false });
+  const [nuovo, setNuovo] = useState({ firstName: '', lastName: '', email: '', phone: '', notes: '', consensoPrivacy: false, origine: 'salone', operatoreOrigine: '' });
   const [err, setErr] = useState('');
 
   const carica = () => api.get('/clients', { params: { q } }).then(r => setClienti(r.data || [])).catch(() => {});
-  useEffect(() => { carica(); }, [elev]);
+  useEffect(() => { carica(); api.get('/operators/all').then(r => setOperatori((r.data || []).filter((o: any) => o.attivo))).catch(() => {}); }, [elev]);
   useEffect(() => { const t = setTimeout(carica, 300); return () => clearTimeout(t); }, [q]);
 
   const crea = async () => {
     setErr('');
     try {
-      const res = await api.post('/clients', nuovo);
+      const res = await api.post('/clients', {
+        ...nuovo,
+        operatoreOrigine: nuovo.origine === 'operatore' ? nuovo.operatoreOrigine : undefined,
+      });
       nav(`/gestionale/clienti/${res.data._id}`);
     } catch (e: any) { setErr(e?.response?.data?.message || 'Errore creazione'); }
   };
+
+  const tagOrigine = (c: any) => c.origine === 'operatore' && c.operatoreOrigine
+    ? `di ${c.operatoreOrigine.nome}` : c.acquisitaDa
+      ? `salone → ${c.acquisitaDa.nome}` : 'del salone';
 
   return (
     <div className="fade-in">
@@ -44,6 +52,20 @@ export default function Clienti() {
             <div className="field"><span>Cognome</span><input value={nuovo.lastName} onChange={e => setNuovo({ ...nuovo, lastName: e.target.value })} /></div>
             <div className="field"><span>Email</span><input type="email" value={nuovo.email} onChange={e => setNuovo({ ...nuovo, email: e.target.value })} /></div>
             <div className="field"><span>Telefono</span><input value={nuovo.phone} onChange={e => setNuovo({ ...nuovo, phone: e.target.value })} /></div>
+            <div className="field"><span>Origine cliente</span>
+              <div className="row" style={{ gap: 14 }}>
+                <label className="checkrow"><input type="radio" checked={nuovo.origine === 'salone'} onChange={() => setNuovo({ ...nuovo, origine: 'salone', operatoreOrigine: '' })} /> Nuova del salone</label>
+                <label className="checkrow"><input type="radio" checked={nuovo.origine === 'operatore'} onChange={() => setNuovo({ ...nuovo, origine: 'operatore' })} /> Cliente dell'operatore</label>
+              </div>
+            </div>
+            {nuovo.origine === 'operatore' && (
+              <div className="field"><span>Di quale operatore *</span>
+                <select value={nuovo.operatoreOrigine} onChange={e => setNuovo({ ...nuovo, operatoreOrigine: e.target.value })}>
+                  <option value="">— scegli —</option>
+                  {operatori.map(o => <option key={o._id} value={o._id}>{o.nome}</option>)}
+                </select>
+              </div>
+            )}
             <div className="field wide"><span>Note</span><input value={nuovo.notes} onChange={e => setNuovo({ ...nuovo, notes: e.target.value })} /></div>
             <div className="field wide">
               <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 12 }}>
@@ -52,19 +74,20 @@ export default function Clienti() {
               </label>
             </div>
           </div>
-          <div className="mt"><button className="btn" onClick={crea} disabled={!nuovo.firstName}>Crea cartella</button></div>
+          <div className="mt"><button className="btn" onClick={crea} disabled={!nuovo.firstName || (nuovo.origine === 'operatore' && !nuovo.operatoreOrigine)}>Crea cartella</button></div>
         </div>
       )}
 
       <div className="mPanel">
         <h3>Cartelle clienti ({clienti.length})</h3>
         <div className="tablewrap"><table>
-          <thead><tr><th>Cliente</th><th>Email</th><th>Telefono</th><th>Da</th><th /></tr></thead>
+          <thead><tr><th>Cliente</th><th>Email</th><th>Telefono</th><th>Origine</th><th>Da</th><th /></tr></thead>
           <tbody>
             {clienti.map(c => (
               <tr key={c._id} style={{ cursor: 'pointer' }} onClick={() => nav(`/gestionale/clienti/${c._id}`)}>
                 <td><strong>{c.firstName} {c.lastName}</strong></td>
                 <td>{c.email}</td><td>{c.phone || '—'}</td>
+                <td><span className={`tag ${c.origine === 'operatore' || c.acquisitaDa ? '' : 'alt'}`}>{tagOrigine(c)}</span></td>
                 <td>{new Date(c.createdAt).toLocaleDateString('it-IT')}</td>
                 <td><span className="tag">Apri →</span></td>
               </tr>

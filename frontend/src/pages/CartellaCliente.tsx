@@ -53,6 +53,13 @@ export default function CartellaCliente() {
         <div>
           <h2 style={{ border: 'none', padding: 0, margin: 0 }}>{c.firstName} {c.lastName}</h2>
           <span className="small">{c.email} {c.phone && `· ${c.phone}`} · cliente dal {new Date(c.createdAt).toLocaleDateString('it-IT')}</span>
+          <div className="row" style={{ marginTop: 6 }}>
+            {c.origine === 'operatore' && c.operatoreOrigine
+              ? <span className="tag">👤 cliente originaria di {c.operatoreOrigine.nome}</span>
+              : c.acquisitaDa
+                ? <span className="tag">del salone → acquisita da {c.acquisitaDa.nome}{c.acquisitaIl ? ` il ${new Date(c.acquisitaIl).toLocaleDateString('it-IT')}` : ''}</span>
+                : <span className="tag alt">cliente del salone</span>}
+          </div>
         </div>
         <div className="row">
           <Link to="/gestionale/clienti"><button className="btn alt sm">← Tutti i clienti</button></Link>

@@ -13,6 +13,8 @@ export default function Operatori() {
   const [err, setErr] = useState('');
   const [salone, setSalone] = useState<any[] | null>(null);
   const [salMsg, setSalMsg] = useState('');
+  const [repMese, setRepMese] = useState(new Date().toISOString().slice(0, 7));
+  const [report, setReport] = useState<any | null>(null);
 
   const carica = () => {
     api.get('/operators/all').then(r => setOperatori(r.data || []));
@@ -68,6 +70,21 @@ export default function Operatori() {
     rd.readAsDataURL(file);
   };
 
+  const caricaReport = () => {
+    api.get('/stats/operatori', { params: { mese: repMese } })
+      .then(r => setReport(r.data))
+      .catch(e => setErr(e?.response?.data?.message || 'Errore report'));
+  };
+  const csvReport = () => {
+    if (!report) return;
+    const righe = [['Operatore', 'Appuntamenti', 'Completati', 'App. clienti proprie', '€ clienti proprie', '€ fatturato totale', 'Clienti acquisite nel mese'],
+      ...report.righe.map((r: any) => [r.operatore.nome, r.appuntamenti, r.completati, r.appuntamentiClientiProprie,
+        r.fatturatoClientiProprie.toFixed(2), r.fatturato.toFixed(2), r.clientiAcquisite])];
+    const csv = righe.map(r => r.join(';')).join('\n');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv' }));
+    a.download = `report-operatori-${report.mese}.csv`; a.click();
+  };
   const setSal = (i: number, campo: string, val: any) =>
     setSalone(s => { const t = [...(s || [])]; t[i] = { ...t[i], [campo]: val }; return t; });
   const salvaSalone = async () => {
@@ -82,6 +99,45 @@ export default function Operatori() {
         <h3>Operatori, turni e ferie</h3>
       </div>
       {err && <div className="err mb">{err}</div>}
+
+      <div className="mPanel">
+        <div className="row between wrap">
+          <h3>Report mensile operatori</h3>
+          <div className="row">
+            <input type="month" value={repMese} onChange={e => setRepMese(e.target.value)} />
+            <button className="btn sm" onClick={caricaReport}>Calcola</button>
+            {report && <button className="btn alt sm" onClick={csvReport}>⬇ Scarica CSV</button>}
+          </div>
+        </div>
+        <p className="muted small">Appuntamenti e fatturato contano solo gli appuntamenti <b>completati</b> del mese. "Clienti proprie" = clienti originarie dell'operatore oppure clienti del salone che ha acquisito.</p>
+        {report && (
+          <table className="tbl mt">
+            <thead><tr><th>Operatore</th><th className="r">Appuntamenti</th><th className="r">Completati</th><th className="r">App. clienti proprie</th><th className="r">€ clienti proprie</th><th className="r">€ totale</th><th className="r">Acquisite nel mese</th></tr></thead>
+            <tbody>
+              {report.righe.filter((r: any) => r.appuntamenti > 0 || r.operatore.attivo).map((r: any) => (
+                <tr key={r.operatore._id}>
+                  <td><b>{r.operatore.nome}</b>{!r.operatore.attivo && <span className="tag off"> off</span>}</td>
+                  <td className="r">{r.appuntamenti}</td>
+                  <td className="r">{r.completati}</td>
+                  <td className="r">{r.appuntamentiClientiProprie}</td>
+                  <td className="r">€ {r.fatturatoClientiProprie.toFixed(2)}</td>
+                  <td className="r"><b>€ {r.fatturato.toFixed(2)}</b></td>
+                  <td className="r">{r.clientiAcquisite}</td>
+                </tr>
+              ))}
+              <tr>
+                <td><b>Totale salone</b>{report.nonAssegnati > 0 && <small className="muted"> (di cui {report.nonAssegnati} senza operatore)</small>}</td>
+                <td className="r"><b>{report.righe.reduce((s: number, r: any) => s + r.appuntamenti, 0) + report.nonAssegnati}</b></td>
+                <td className="r"><b>{report.righe.reduce((s: number, r: any) => s + r.completati, 0)}</b></td>
+                <td className="r"><b>{report.righe.reduce((s: number, r: any) => s + r.appuntamentiClientiProprie, 0)}</b></td>
+                <td className="r"><b>€ {report.righe.reduce((s: number, r: any) => s + r.fatturatoClientiProprie, 0).toFixed(2)}</b></td>
+                <td className="r"><b>€ {(report.righe.reduce((s: number, r: any) => s + r.fatturato, 0) + report.totaleFatturatoSenzaOp).toFixed(2)}</b></td>
+                <td className="r"><b>{report.righe.reduce((s: number, r: any) => s + r.clientiAcquisite, 0)}</b></td>
+              </tr>
+            </tbody>
+          </table>
+        )}
+      </div>
 
       {!!daAssegnare.length && (
         <div className="mPanel">
