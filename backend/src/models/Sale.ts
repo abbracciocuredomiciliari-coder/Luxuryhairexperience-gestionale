@@ -12,6 +12,7 @@ const rigaSchema = new mongoose.Schema({
   prezzoCent: { type: Number, required: true, default: 0 },
   scontoPerc: { type: Number, default: 0 },           // sconto % applicato sulla riga
   prezzoAcquistoCent: { type: Number, default: 0 },   // costo al momento della vendita
+  stornata: { type: Boolean, default: false },        // reso/cambio della sola riga
 }, { _id: false });
 
 const saleSchema = new mongoose.Schema({

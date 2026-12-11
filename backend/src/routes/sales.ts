@@ -44,7 +44,7 @@ router.get('/utile', requireElevated, async (req, res) => {
     Order.find(qO).select('righe').lean(),
   ]);
   for (const v of vendite) for (const r of v.righe) {
-    if (r.tipo === 'prodotto') acc(r.descrizione, r.quantita, r.prezzoCent, r.prezzoAcquistoCent || 0);
+    if (r.tipo === 'prodotto' && !(r as any).stornata) acc(r.descrizione, r.quantita, r.prezzoCent, r.prezzoAcquistoCent || 0);
   }
   for (const o of ordini) for (const r of o.righe) acc(r.descrizione, r.quantita, r.prezzoCent, r.prezzoAcquistoCent || 0);
 
@@ -168,6 +168,49 @@ router.post('/:id/storno', requireElevated, async (req, res) => {
         automatico: true, collegamento: { tipo: 'storno', rifId: sale._id },
       });
     }
+    res.json(sale);
+  } catch (e: any) {
+    res.status(e.status || 500).json({ message: e.message });
+  }
+});
+
+// POST /api/sales/:id/storno-riga — reso/cambio di UNA riga dello scontrino:
+// rientra in giacenza (se articolo) e crea uscita cassa solo per quella riga.
+// quantita opzionale: di default storna tutta la riga; se minore, riduce la
+// quantità venduta. Se stornate tutte le righe, la vendita diventa 'stornata'.
+router.post('/:id/storno-riga', requireElevated, async (req, res) => {
+  const { indice, quantita, motivo } = req.body || {};
+  try {
+    const sale = await Sale.findById(req.params.id);
+    if (!sale) return res.status(404).json({ message: 'Vendita non trovata' });
+    if (sale.stornata) return res.status(409).json({ message: 'Vendita già stornata' });
+    const i = Number(indice);
+    const riga = sale.righe[i] as any;
+    if (!(i >= 0) || !riga) return res.status(400).json({ message: 'Riga non valida' });
+    if (riga.stornata) return res.status(409).json({ message: 'Riga già resa' });
+    const qReso = Math.min(Math.max(1, Number(quantita) || riga.quantita), riga.quantita);
+
+    // Rientro in giacenza dell'articolo reso
+    if (riga.tipo === 'prodotto' && riga.rifId) {
+      await Product.findByIdAndUpdate(riga.rifId, { $inc: { giacenza: qReso } });
+    }
+    if (qReso === riga.quantita) riga.stornata = true;
+    else riga.quantita -= qReso;
+
+    // Ricalcolo totali sulle righe non rese
+    const attive = sale.righe.filter((r: any) => !r.stornata);
+    sale.totaleCent = attive.reduce((s: number, r: any) => s + r.prezzoCent * r.quantita, 0);
+    sale.ivaCent = attive.reduce((s: number, r: any) => { const t = r.prezzoCent * r.quantita; return s + (t - Math.round(t / 1.22)); }, 0);
+    sale.utileCent = attive.reduce((s: number, r: any) => s + (r.tipo === 'prodotto' ? (r.prezzoCent - (r.prezzoAcquistoCent || 0)) * r.quantita : 0), 0);
+    if (!attive.length) { sale.stornata = true; sale.stornataIl = new Date(); sale.motivoStorno = motivo || 'Reso di tutte le righe'; }
+    await sale.save();
+
+    await CashMovement.create({
+      tipo: 'uscita', reparto: riga.reparto || 'altro', metodo: sale.metodo,
+      importoCent: riga.prezzoCent * qReso,
+      nota: `Reso riga vendita n. ${sale.numero} — ${qReso}× ${riga.descrizione}${motivo ? `: ${motivo}` : ''}`,
+      automatico: true, collegamento: { tipo: 'storno', rifId: sale._id },
+    });
     res.json(sale);
   } catch (e: any) {
     res.status(e.status || 500).json({ message: e.message });

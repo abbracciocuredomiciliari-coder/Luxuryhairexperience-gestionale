@@ -159,6 +159,19 @@ export default function Vendite() {
     catch (e: any) { setErr(e?.response?.data?.message || 'Errore storno'); }
   };
 
+  // Reso/cambio di una sola riga: rientra in giacenza e crea uscita solo per quella
+  const [resoV, setResoV] = useState<any | null>(null);
+  const [resoQ, setResoQ] = useState<Record<number, number>>({});
+  const stornaRiga = async (v: any, i: number, r: any) => {
+    const q = Math.min(Math.max(1, resoQ[i] || r.quantita), r.quantita);
+    const motivo = window.prompt(`Reso ${q}× ${r.descrizione} da vendita n. ${v.numero} — motivo (es. cambio taglia):`);
+    if (motivo === null) return;
+    try {
+      await api.post(`/sales/${v._id}/storno-riga`, { indice: i, quantita: q, motivo });
+      setResoV(null); setResoQ({}); carica();
+    } catch (e: any) { setErr(e?.response?.data?.message || 'Errore reso'); }
+  };
+
   const rifFiscale = async (v: any) => {
     const numero = window.prompt('Numero documento fiscale (RT) emesso:');
     if (numero === null) return;
@@ -354,19 +367,56 @@ export default function Vendite() {
             <tr key={v._id} className={v.stornata ? 'stornata' : ''}>
               <td>{v.numero}</td>
               <td>{new Date(v.createdAt).toLocaleDateString('it-IT')} {new Date(v.createdAt).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })}</td>
-              <td>{v.righe.map((r: any) => `${r.quantita}× ${r.descrizione}`).join(', ')}</td>
+              <td>{v.righe.map((r: any, i: number) => (
+                <span key={i} style={r.stornata ? { textDecoration: 'line-through', opacity: .55 } : undefined}>
+                  {r.quantita}× {r.descrizione}{r.stornata ? ' (resi)' : ''}</span>
+              )).reduce((p: any[], c: any, i: number) => i ? [...p, ', ', c] : [c], [])}</td>
               <td>{v.metodo}</td>
               <td>{v.stornata ? <span className="tag off">stornata</span>
                 : v.rifFiscale?.numero ? <span className="tag">RT {v.rifFiscale.numero}</span>
                 : <button className="linkbtn" onClick={() => rifFiscale(v)}>annota RT</button>}</td>
               <td className="r">{euro(v.totaleCent)}</td>
               {elev && <td className="r">{v.utileCent ? euro(v.utileCent) : '—'}</td>}
-              <td>{!v.stornata && <button className="linkbtn neg" onClick={() => chiedi(() => storna(v))}>{elev ? 'storno' : '🔒 storno'}</button>}</td>
+              <td className="nowrap">{!v.stornata && <>
+                <button className="linkbtn" onClick={() => chiedi(() => setResoV(v))}>{elev ? '↩ reso' : '🔒 reso'}</button>
+                <button className="linkbtn neg" onClick={() => chiedi(() => storna(v))}>{elev ? 'storno' : '🔒 storno'}</button>
+              </>}</td>
             </tr>
           ))}
           {!vendite.length && <tr><td colSpan={8} className="muted">Nessuna vendita registrata.</td></tr>}
         </tbody>
       </table>}
+
+      {resoV && (
+        <div className="mPanel">
+          <div className="row between">
+            <h3>↩ Reso / cambio — vendita n. {resoV.numero}</h3>
+            <button className="btn alt sm" onClick={() => { setResoV(null); setResoQ({}); }}>✕ Chiudi</button>
+          </div>
+          <p className="muted small">Scegli quale articolo torna indietro: <b>rientra in giacenza</b> e in cassa esce solo l'importo di quella riga. Le altre righe dello scontrino restano valide.</p>
+          <table className="tbl">
+            <thead><tr><th>Articolo</th><th className="r">Qtà venduta</th><th className="r">Prezzo</th><th className="r">Da rendere</th><th /></tr></thead>
+            <tbody>{resoV.righe.map((r: any, i: number) => (
+              <tr key={i} style={r.stornata ? { opacity: .5 } : undefined}>
+                <td>{r.descrizione} {r.tipo !== 'prodotto' && <small className="muted">({r.tipo} — niente magazzino)</small>}</td>
+                <td className="r">{r.quantita}</td>
+                <td className="r">{euro(r.prezzoCent * r.quantita)}</td>
+                <td className="r">{!r.stornata && (r.quantita > 1
+                  ? <input type="number" min={1} max={r.quantita} style={{ width: 60, textAlign: 'right' }}
+                      value={resoQ[i] ?? r.quantita} onChange={e => setResoQ({ ...resoQ, [i]: Number(e.target.value) })} />
+                  : r.quantita)}</td>
+                <td>{r.stornata
+                  ? <span className="tag off">già resa</span>
+                  : <button className="btn alt sm" onClick={() => stornaRiga(resoV, i, r)}>↩ Reso — rientra in giacenza</button>}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+          <div className="row between mt">
+            <span className="muted small">Per annullare TUTTO lo scontrino usa "storno".</span>
+            <button className="btn danger sm" onClick={() => { setResoV(null); storna(resoV); }}>Storna tutta la vendita</button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
