@@ -24,6 +24,7 @@ import salonRoutes from './routes/salon';
 import notificationRoutes from './routes/notifications';
 import passkeyRoutes from './routes/passkey';
 import statsRoutes from './routes/stats';
+import { avviaJobCompleanni } from './jobs/compleanni';
 
 const app = express();
 const PORT = Number(process.env.PORT || 4100);
@@ -58,5 +59,8 @@ app.use('/api/stats', statsRoutes);
 app.use('/uploads', express.static(path.join(__dirname, '..', 'uploads')));
 
 connectDB()
-  .then(() => app.listen(PORT, () => console.log(`API Luxury Gestionale su porta ${PORT}`)))
+  .then(() => {
+    avviaJobCompleanni(); // auguri automatici + buono piega gratuita
+    app.listen(PORT, () => console.log(`API Luxury Gestionale su porta ${PORT}`));
+  })
   .catch((err) => { console.error('Errore connessione MongoDB:', err.message); process.exit(1); });

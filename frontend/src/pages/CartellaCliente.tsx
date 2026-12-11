@@ -104,6 +104,29 @@ export default function CartellaCliente() {
             )}
           </div>
           <div className="mPanel">
+            <h3>🎂 Buono compleanno</h3>
+            {!c.birthDate && <p className="small">⚠️ Manca la data di nascita: senza quella la cliente non riceve gli auguri automatici.</p>}
+            {c.buonoCompleanno?.codice ? (
+              <>
+                <div style={{ background: 'linear-gradient(135deg,#6f1146,#a02868)', border: '2px solid #d4af37', borderRadius: 10, padding: '12px 16px', textAlign: 'center', color: '#fdf6e7', marginBottom: 10 }}>
+                  <div style={{ fontSize: 10, letterSpacing: 2, color: '#f0c75e' }}>PIEGA GRATUITA {c.buonoCompleanno.anno}</div>
+                  <div style={{ fontSize: 18, fontWeight: 'bold', letterSpacing: 1 }}>{c.buonoCompleanno.codice}</div>
+                </div>
+                <p className="small">
+                  Email auguri: {c.buonoCompleanno.emailInviata ? '✅ inviata' : '⚠️ non inviata'}<br />
+                  Stato: {c.buonoCompleanno.utilizzato
+                    ? <b>✅ utilizzato{c.buonoCompleanno.utilizzatoIl ? ` il ${new Date(c.buonoCompleanno.utilizzatoIl).toLocaleDateString('it-IT')}` : ''}</b>
+                    : 'attivo — valido entro il mese del compleanno'}
+                </p>
+                <button className="btn alt sm" onClick={async () => { await api.patch(`/clients/${id}/buono`, { utilizzato: !c.buonoCompleanno.utilizzato }); carica(); }}>
+                  {c.buonoCompleanno.utilizzato ? '↩ Annulla utilizzo' : '✓ Segna buono utilizzato'}
+                </button>
+              </>
+            ) : c.birthDate ? (
+              <p className="small">Il giorno del compleanno ({new Date(c.birthDate).toLocaleDateString('it-IT', { day: 'numeric', month: 'long' })}) il sistema emette in automatico il buono <b>piega gratuita</b> e glielo manda via email.</p>
+            ) : null}
+          </div>
+          <div className="mPanel">
             <h3>Privacy</h3>
             <p className="small">{c.consensoPrivacy ? `✅ Consenso registrato il ${c.consensoPrivacyIl ? new Date(c.consensoPrivacyIl).toLocaleDateString('it-IT') : '—'}` : '⚠️ Consenso non registrato'}</p>
           </div>

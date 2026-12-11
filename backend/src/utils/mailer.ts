@@ -113,6 +113,22 @@ export const mailOrdSalone = (p: { numero: number; cliente: string; email: strin
     <p style="text-align:right;font-size:16px"><b>Totale ${euro(p.totaleCent)}</b></p>
     ${p.note ? `<p style="font-size:13px;color:#8a7c67">Note: ${esc(p.note)}</p>` : ''}`));
 
+// ── Auguri di compleanno ─────────────────────────────────────────
+// Buono piega gratuita: la cliente lo mostra in cassa, il personale lo spunta
+// come utilizzato sulla cartella. Valido entro il mese del compleanno.
+export const mailAuguriCompleanno = (p: { to: string; nome: string; codice: string }) =>
+  invia(p.to, `🎂 Buon compleanno ${p.nome}! Una piega in regalo per te — Luxury Hair Experience`, cornice(
+    `Tantissimi auguri ${esc(p.nome)}! 🎉`,
+    `<p>Per festeggiare il tuo compleanno ti regaliamo <b>una piega gratuita</b> in salone:</p>
+    <div style="background:linear-gradient(135deg,#6f1146,#a02868);border:2px solid #d4af37;border-radius:14px;padding:18px 24px;text-align:center;margin:18px 0">
+      <div style="font-size:12px;letter-spacing:2px;color:#f0c75e">IL TUO BUONO REGALO</div>
+      <div style="font-family:Georgia,serif;font-size:22px;color:#fdf6e7;margin:8px 0">PIEGA GRATUITA</div>
+      <div style="font-size:24px;font-weight:bold;color:#f0c75e;letter-spacing:1px">${esc(p.codice)}</div>
+    </div>
+    <p style="font-size:13px">Mostra questo codice in cassa — valido <b>entro il mese del tuo compleanno</b>.<br>
+    Prenota la tua piega su <a href="${SITE}/prenota" style="color:#7d1d4e">${SITE.replace(/^https?:\/\//, '')}/prenota</a> o al 351 417 5117.</p>
+    <p style="font-size:13px;color:#8a7c67">Con affetto,<br>lo staff di Luxury Hair Experience ✂️</p>`));
+
 // ── Accesso cartella ─────────────────────────────────────────────
 
 export const mailLinkCartella = (to: string, nome: string, link: string) =>

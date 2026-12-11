@@ -36,6 +36,40 @@ router.get('/', async (req, res) => {
   res.json(lista.map(c => maskContatti(c, elev)));
 });
 
+// GET /api/clients/compleanni/oggi — le festeggiate di oggi (per auguri e controllo buoni)
+router.get('/compleanni/oggi', async (req, res) => {
+  const oggi = new Date();
+  const m = oggi.getMonth() + 1, g = oggi.getDate();
+  const lista = await Client.find({ birthDate: { $exists: true, $ne: null } })
+    .select('firstName lastName phone email birthDate buonoCompleanno');
+  const delGiorno = lista.filter(c => {
+    const d = new Date(c.birthDate!);
+    return d.getMonth() + 1 === m && d.getDate() === g;
+  });
+  const elev = await isElevated(req);
+  res.json(delGiorno.map(c => maskContatti(c, elev)));
+});
+
+// POST /api/clients/auguri/ora — rilancia subito il controllo compleanni (test o
+// dopo aver attivato SMTP). Protetto: non deve essere alla portata del personale.
+router.post('/auguri/ora', requireElevated, async (_req, res) => {
+  const { inviaAuguriOggi } = await import('../jobs/compleanni');
+  res.json(await inviaAuguriOggi());
+});
+
+// PATCH /api/clients/:id/buono — spunta il buono piega gratuita come utilizzato
+// in cassa (o annulla la spunta con {utilizzato:false})
+router.patch('/:id/buono', async (req, res) => {
+  const c = await Client.findById(req.params.id);
+  if (!c) return res.status(404).json({ message: 'Cliente non trovato' });
+  if (!c.buonoCompleanno?.codice) return res.status(400).json({ message: 'Nessun buono compleanno emesso' });
+  const usato = req.body?.utilizzato !== false;
+  c.buonoCompleanno.utilizzato = usato;
+  c.buonoCompleanno.utilizzatoIl = usato ? new Date() : undefined;
+  await c.save();
+  res.json({ ok: true, buono: c.buonoCompleanno });
+});
+
 // GET /api/clients/:id — cartella completa + storico appuntamenti
 router.get('/:id', async (req, res) => {
   const client = await Client.findById(req.params.id).select('-accessToken')

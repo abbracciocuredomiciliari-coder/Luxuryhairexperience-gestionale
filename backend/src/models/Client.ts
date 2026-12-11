@@ -27,6 +27,15 @@ const clientSchema = new mongoose.Schema({
   // 'salone' ma qui si segna chi l'ha fatta diventare sua cliente.
   acquisitaDa: { type: mongoose.Schema.Types.ObjectId, ref: 'Operator', default: null },
   acquisitaIl: { type: Date },
+  // Buono "piega gratuita" inviato automaticamente il giorno del compleanno:
+  // anno = ultimo anno in cui è stato emesso (uno all'anno, mai doppio)
+  buonoCompleanno: {
+    anno: { type: Number, default: 0 },
+    codice: { type: String, default: '' },
+    emailInviata: { type: Boolean, default: false },
+    utilizzato: { type: Boolean, default: false },
+    utilizzatoIl: { type: Date },
+  },
   // Token di accesso alla cartella (link magico). Ruotato a ogni richiesta.
   accessToken: { type: String, default: '', index: true },
   accessTokenScade: { type: Date },

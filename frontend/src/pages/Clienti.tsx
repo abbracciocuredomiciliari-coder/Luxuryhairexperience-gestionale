@@ -9,12 +9,13 @@ export default function Clienti() {
   const [clienti, setClienti] = useState<any[]>([]);
   const [operatori, setOperatori] = useState<any[]>([]);
   const [q, setQ] = useState('');
+  const [festeggiate, setFesteggiate] = useState<any[]>([]);
   const [form, setForm] = useState(false);
   const [nuovo, setNuovo] = useState({ firstName: '', lastName: '', email: '', phone: '', notes: '', consensoPrivacy: false, origine: 'salone', operatoreOrigine: '' });
   const [err, setErr] = useState('');
 
   const carica = () => api.get('/clients', { params: { q } }).then(r => setClienti(r.data || [])).catch(() => {});
-  useEffect(() => { carica(); api.get('/operators/all').then(r => setOperatori((r.data || []).filter((o: any) => o.attivo))).catch(() => {}); }, [elev]);
+  useEffect(() => { carica(); api.get('/operators/all').then(r => setOperatori((r.data || []).filter((o: any) => o.attivo))).catch(() => {}); api.get('/clients/compleanni/oggi').then(r => setFesteggiate(r.data || [])).catch(() => {}); }, [elev]);
   useEffect(() => { const t = setTimeout(carica, 300); return () => clearTimeout(t); }, [q]);
 
   const crea = async () => {
@@ -42,6 +43,22 @@ export default function Clienti() {
           <button className="btn" onClick={() => setForm(v => !v)}>＋ Nuova cartella</button>
         </div>
       </div>
+
+      {festeggiate.length > 0 && (
+        <div className="mPanel" style={{ border: '2px solid #d4af37', background: 'linear-gradient(135deg,#fdf9f0,#fdf3f8)' }}>
+          <h3 style={{ marginTop: 0 }}>🎂 {festeggiate.length === 1 ? 'Oggi compie gli anni:' : 'Oggi compiono gli anni:'}</h3>
+          {festeggiate.map(c => (
+            <div key={c._id} className="row between" style={{ padding: '6px 0', borderBottom: '1px dashed #e5d9c8' }}>
+              <div>
+                <b>{c.firstName} {c.lastName}</b>
+                <span className="small"> — buono piega gratuita {c.buonoCompleanno?.anno === new Date().getFullYear() ? `${c.buonoCompleanno.codice}${c.buonoCompleanno.emailInviata ? ' ✉️' : ''}` : 'in emissione'}</span>
+              </div>
+              <button className="btn alt sm" onClick={() => nav(`/gestionale/clienti/${c._id}`)}>Apri cartella</button>
+            </div>
+          ))}
+          <p className="small" style={{ marginBottom: 0 }}>Falle gli auguri e ricordale che ha la piega in omaggio 🎁</p>
+        </div>
+      )}
 
       {form && (
         <div className="mPanel">
