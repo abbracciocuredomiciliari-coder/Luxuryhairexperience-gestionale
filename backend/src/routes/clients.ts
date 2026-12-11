@@ -87,7 +87,13 @@ router.patch('/:id/acquisizione', async (req, res) => {
 
 // PATCH /api/clients/:id — aggiorna anagrafica/profilo/note
 router.patch('/:id', async (req, res) => {
-  const allowed = ['firstName', 'lastName', 'phone', 'birthDate', 'notes', 'tags', 'profilo', 'consensoPrivacy'];
+  const allowed = ['firstName', 'lastName', 'phone', 'email', 'birthDate', 'notes', 'tags', 'profilo', 'consensoPrivacy'];
+  if (req.body.email !== undefined) {
+    const em = String(req.body.email || '').toLowerCase().trim();
+    const duplicata = em ? await Client.findOne({ email: em, _id: { $ne: req.params.id } }) : null;
+    if (duplicata) return res.status(409).json({ message: `Questa email è già di ${duplicata.firstName} ${duplicata.lastName}` });
+    req.body.email = em;
+  }
   const update: any = {};
   allowed.forEach(k => { if (req.body[k] !== undefined) update[k] = req.body[k]; });
   if (update.consensoPrivacy === true) update.consensoPrivacyIl = new Date();

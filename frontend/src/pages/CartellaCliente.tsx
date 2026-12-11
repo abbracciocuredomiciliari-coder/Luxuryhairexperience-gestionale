@@ -78,6 +78,9 @@ export default function CartellaCliente() {
             <div className="field"><span>Telefono</span>{elev
               ? <input value={edit.phone || ''} onChange={e => setEdit({ ...edit, phone: e.target.value })} />
               : <input value="🔒 protetto da passkey" disabled />}</div>
+            <div className="field"><span>Email</span>{elev
+              ? <input type="email" value={edit.email || ''} onChange={e => setEdit({ ...edit, email: e.target.value })} placeholder="manca — la cliente la lascia dopo" />
+              : <input value="🔒 protetto da passkey" disabled />}</div>
             <div className="field"><span>Data di nascita</span><input type="date" value={edit.birthDate ? String(edit.birthDate).slice(0, 10) : ''} onChange={e => setEdit({ ...edit, birthDate: e.target.value })} /></div>
             <div className="field"><span>Stagione armocromia</span><input value={edit.profilo?.stagione || ''} onChange={e => setEdit({ ...edit, profilo: { ...edit.profilo, stagione: e.target.value } })} placeholder="es. Inverno freddo" /></div>
             <div className="field"><span>Palette consigliata</span><input value={edit.profilo?.palette || ''} onChange={e => setEdit({ ...edit, profilo: { ...edit.profilo, palette: e.target.value } })} /></div>
