@@ -18,6 +18,12 @@ api.interceptors.response.use(
   res => res,
   err => {
     const url = String(err?.config?.url || '');
+    // Sblocco passkey scaduto o revocato (es. passkey cambiata): il token
+    // salvato non vale più — lo butto e il provider riapre il PIN da solo.
+    if (err?.response?.status === 403 && err?.response?.data?.locked) {
+      localStorage.removeItem('lux_elev');
+      window.dispatchEvent(new Event('lux:locked'));
+    }
     if (err?.response?.status === 401 && localStorage.getItem('lux_token')
         && !url.startsWith('/public')
         && !window.location.pathname.endsWith('/login')) {

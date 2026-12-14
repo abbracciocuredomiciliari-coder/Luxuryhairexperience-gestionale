@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useCallback, useRef } from 'react';
+import { createContext, useContext, useState, useCallback, useRef, useEffect } from 'react';
 import api from '../api';
 
 // Passkey funzioni protette: il gestionale resta loggato col solo utente,
@@ -18,14 +18,33 @@ interface Ctx {
 const PasskeyCtx = createContext<Ctx>({} as Ctx);
 export const usePasskey = () => useContext(PasskeyCtx);
 
+// Il token di sblocco è un JWT (8h): controllo presenza E scadenza — un token
+// scaduto/revocato nel browser bloccava tutto senza mai riaprire il PIN.
+const elevValid = () => {
+  const t = localStorage.getItem('lux_elev');
+  if (!t) return false;
+  try {
+    const p = JSON.parse(atob(t.split('.')[1] || ''));
+    if (p.exp && p.exp * 1000 < Date.now()) { localStorage.removeItem('lux_elev'); return false; }
+    return true;
+  } catch { localStorage.removeItem('lux_elev'); return false; }
+};
+
 export function PasskeyProvider({ children }: { children: React.ReactNode }) {
-  const [elev, setElev] = useState(() => !!localStorage.getItem('lux_elev'));
+  const [elev, setElev] = useState(elevValid);
   const [modal, setModal] = useState(false);
   const [err, setErr] = useState('');
   const pending = useRef<{ cb?: () => void }>({});
 
+  // Una chiamata protetta ha ricevuto 403 "locked": riapri il PIN ovunque sia successo
+  useEffect(() => {
+    const onLocked = () => { setElev(false); pending.current.cb = undefined; setErr(''); setModal(true); };
+    window.addEventListener('lux:locked', onLocked);
+    return () => window.removeEventListener('lux:locked', onLocked);
+  }, []);
+
   const chiedi = useCallback((cb?: () => void) => {
-    if (localStorage.getItem('lux_elev')) { setElev(true); cb?.(); return; }
+    if (elevValid()) { setElev(true); cb?.(); return; }
     pending.current.cb = cb;
     setErr('');
     setModal(true);
