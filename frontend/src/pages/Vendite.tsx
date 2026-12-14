@@ -1,4 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+// @ts-ignore — jsbarcode non ha tipi bundled
+import JsBarcode from 'jsbarcode';
 import api from '../api';
 import { usePasskey } from '../context/Passkey';
 
@@ -327,11 +329,21 @@ export default function Vendite() {
       setTrovaRes(null); setErr(e?.response?.data?.message || 'Errore ricerca');
     }
   };
-  // Scontrino di cortesia (non fiscale) per il cambio: esce dalla RT col codice LHX-<n>
-  const stampaCortesia = async (v: any) => {
+  // Scontrino di cortesia (non fiscale) per il cambio: ANTEPRIMA prima della stampa
+  const [cortV, setCortV] = useState<any | null>(null);
+  const cortBc = useRef<SVGSVGElement | null>(null);
+  useEffect(() => {
+    if (cortV && cortBc.current) {
+      try { JsBarcode(cortBc.current, `LHX-${cortV.numero}`, { format: 'CODE128', height: 44, width: 1.6, fontSize: 14, margin: 4 }); }
+      catch { /* barcode di sola anteprima */ }
+    }
+  }, [cortV]);
+  const confermaCortesia = async () => {
+    if (!cortV) return;
     try {
-      await api.post('/printer/cortesia', { saleId: v._id });
-      setMsg(`Cortesia LHX-${v.numero} in coda — esce dalla RT entro pochi secondi (ponte aperto sul PC)`);
+      await api.post('/printer/cortesia', { saleId: cortV._id });
+      setMsg(`Cortesia LHX-${cortV.numero} in coda — esce dalla RT entro pochi secondi (ponte aperto sul PC)`);
+      setCortV(null);
       ricaricaJobs();
     } catch (e: any) { setErr(e?.response?.data?.message || 'Errore cortesia'); }
   };
@@ -777,7 +789,7 @@ export default function Vendite() {
               <td className="r">{euro(v.totaleCent)}</td>
               {elev && <td className="r">{v.utileCent ? euro(v.utileCent) : '—'}</td>}
               <td className="nowrap">{!v.stornata && <>
-                <button className="linkbtn" onClick={() => stampaCortesia(v)} title="Scontrino di cortesia NON fiscale col codice LHX per il cambio">🎁 cortesia</button>
+                <button className="linkbtn" onClick={() => setCortV(v)} title="Anteprima e stampa dello scontrino di cortesia NON fiscale (codice LHX per il cambio)">🎁 cortesia</button>
                 <button className="linkbtn" onClick={() => chiedi(() => setResoV(v))}>{elev ? '⇄ reso/cambio' : '🔒 reso/cambio'}</button>
                 <button className="linkbtn neg" onClick={() => chiedi(() => storna(v))}>{elev ? '✕ storno totale' : '🔒 storno totale'}</button>
               </>}</td>
@@ -898,6 +910,36 @@ export default function Vendite() {
                 } catch (e: any) { setErr(e?.response?.data?.message || 'Errore invio email'); }
                 setBuonoMailInvio(false);
               }}>{buonoMailInvio ? 'Invio…' : '✉️ Invia buono'}</button>
+          </div>
+        </div>
+        </div>
+      )}
+
+      {/* Anteprima scontrino di cortesia: identico alla carta che esce dalla RT */}
+      {cortV && (
+        <div className="notif-overlay" onClick={() => setCortV(null)}>
+        <div className="mPanel" style={{ width: '100%', maxWidth: 400 }} onClick={e => e.stopPropagation()}>
+          <div className="row between">
+            <h3 style={{ marginTop: 0 }}>🎁 Anteprima — cortesia LHX-{cortV.numero}</h3>
+            <button className="btn alt sm" onClick={() => setCortV(null)}>✕ Chiudi</button>
+          </div>
+          <p className="muted small">Documento <b>NON FISCALE</b> (nessun valore fiscale): la cliente lo porta per il cambio, si spara il codice col lettore.</p>
+          <div style={{ background: '#fff', border: '1px solid #ddd', boxShadow: '0 2px 10px rgba(0,0,0,.12)', padding: '16px 14px', fontFamily: "'Courier New', monospace", fontSize: 13, color: '#111', textAlign: 'center', maxWidth: 320, margin: '0 auto' }}>
+            <b>SCONTRINO DI CORTESIA</b><br />
+            documento NON fiscale<br />
+            LUXURY HAIR EXPERIENCE<br />
+            ------------------------------<br />
+            {(cortV.righe || []).map((r: any, i: number) => (
+              <div key={i} style={{ textAlign: 'left' }}>{r.quantita}x {String(r.descrizione || '').slice(0, 34)}</div>
+            ))}
+            ------------------------------<br />
+            Per resi e cambi porta questo<br />
+            scontrino - codice LHX-{cortV.numero}<br />
+            <svg ref={cortBc} style={{ maxWidth: '100%', marginTop: 6 }} />
+          </div>
+          <div className="row mt" style={{ gap: 10 }}>
+            <button className="btn" style={{ flex: 1 }} onClick={confermaCortesia}>🖨 Stampa sulla RT</button>
+            <button className="btn alt" onClick={() => setCortV(null)}>Annulla</button>
           </div>
         </div>
         </div>
