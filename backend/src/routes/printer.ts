@@ -4,7 +4,7 @@ import path from 'path';
 import AdmZip from 'adm-zip';
 import Sale from '../models/Sale';
 import PrintJob from '../models/PrintJob';
-import { requireAuth } from '../middleware/auth';
+import { requireAuth, requireElevated } from '../middleware/auth';
 
 const router = Router();
 const TOKEN = process.env.PRINTER_TOKEN || '';
@@ -35,15 +35,73 @@ router.post('/enqueue', requireAuth, async (req, res) => {
   res.status(201).json(job);
 });
 
-// GET /api/printer/jobs — staff: stato ultimi scontrini in coda/stampati
+// POST /api/printer/cortesia — scontrino di CORTESIA (non fiscale): esce dalla
+// RT con l'elenco articoli + codice LHX-<n>; la cliente lo porta per il cambio
+// e la pistola lo legge per aprire direttamente il reso.
+router.post('/cortesia', requireAuth, async (req, res) => {
+  const sale = await Sale.findById(req.body?.saleId);
+  if (!sale) return res.status(404).json({ message: 'Vendita non trovata' });
+  if (sale.stornata) return res.status(400).json({ message: 'Vendita stornata' });
+  const esiste = await PrintJob.findOne({ sale: sale._id, tipo: 'cortesia', stato: { $in: ['coda', 'inviato'] } });
+  if (esiste) return res.json(esiste);
+  const job = await PrintJob.create({
+    tipo: 'cortesia', sale: sale._id, numeroVendita: sale.numero,
+    righe: sale.righe.map((r: any) => ({ descrizione: r.descrizione, quantita: r.quantita, prezzoCent: 0 })),
+    totaleCent: 0, metodo: sale.metodo || 'contanti',
+  });
+  res.status(201).json(job);
+});
+
+// GET /api/printer/jobs — staff: job attivi (sempre, di qualsiasi data) +
+// ultimi chiusi — così un job in coda/errore di ieri non sparisce dalla vista.
 router.get('/jobs', requireAuth, async (_req, res) => {
-  res.json(await PrintJob.find().sort({ createdAt: -1 }).limit(20).lean());
+  const [attivi, recenti] = await Promise.all([
+    PrintJob.find({ stato: { $in: ['coda', 'inviato', 'errore'] } }).sort({ createdAt: -1 }).lean(),
+    PrintJob.find({ stato: { $in: ['stampato', 'annullato'] } }).sort({ createdAt: -1 }).limit(20).lean(),
+  ]);
+  res.json([...attivi, ...recenti].sort((a: any, b: any) => +new Date(b.createdAt) - +new Date(a.createdAt)));
 });
 
 // POST /api/printer/:id/retry — staff: rimetti in coda un job in errore
 router.post('/:id/retry', requireAuth, async (req, res) => {
   const j = await PrintJob.findByIdAndUpdate(req.params.id, { stato: 'coda', errore: '' }, { new: true });
   res.json(j || { message: 'Job non trovato' });
+});
+
+// POST /api/printer/:id/stampa — staff: "stampa subito". Rimette in coda con
+// priorità un job in errore / bloccato "inviato" / annullato per errore.
+// (L'agente sul PC preleva ogni ~4s, quindi "in coda" ≈ subito.)
+router.post('/:id/stampa', requireAuth, async (req, res) => {
+  const j = await PrintJob.findById(req.params.id);
+  if (!j) return res.status(404).json({ message: 'Job non trovato' });
+  if (j.stato === 'stampato') return res.status(400).json({ message: 'Scontrino già stampato' });
+  if (j.stato !== 'coda') { j.stato = 'coda'; j.errore = ''; await j.save(); }
+  res.json(j);
+});
+
+// POST /api/printer/:id/annulla — staff: toglie lo scontrino dalla coda per
+// batterlo a mano sul tastierino della RT. La vendita resta "RT da annotare".
+router.post('/:id/annulla', requireAuth, async (req, res) => {
+  const j = await PrintJob.findById(req.params.id);
+  if (!j) return res.status(404).json({ message: 'Job non trovato' });
+  if (j.stato === 'stampato') return res.status(400).json({ message: 'Già stampato — non puoi annullarlo' });
+  // Se l'agente lo ha appena preso (< 60s) potrebbe star stampando adesso
+  if (j.stato === 'inviato' && j.claimedAt && Date.now() - new Date(j.claimedAt).getTime() < 60e3)
+    return res.status(400).json({ message: 'È in stampa proprio ora — controlla la RT prima di annullare' });
+  j.stato = 'annullato';
+  await j.save();
+  res.json(j);
+});
+
+// POST /api/printer/chiusura — staff (passkey): accoda sulla RT il comando
+// fiscale 'lettura' = rapporto X (non chiude) o 'chiusura' = rapporto Z
+// (chiusura fiscale giornaliera — quello che si batte da tastierino la sera).
+router.post('/chiusura', requireElevated, async (req, res) => {
+  const tipo = req.body?.tipo === 'lettura' ? 'lettura' : 'chiusura';
+  const esiste = await PrintJob.findOne({ tipo: { $in: ['lettura', 'chiusura'] }, stato: { $in: ['coda', 'inviato'] } });
+  if (esiste) return res.json(esiste);
+  const job = await PrintJob.create({ tipo, numeroVendita: 0, righe: [], totaleCent: 0, metodo: 'contanti' });
+  res.status(201).json(job);
 });
 
 // GET /api/printer/next — agente: prossimo scontrino da stampare (presa atomica;
@@ -70,8 +128,8 @@ router.post('/:id/report', agente, async (req, res) => {
   if (ok) {
     j.stato = 'stampato';
     j.numeroScontrino = numero || '';
-    await Sale.findByIdAndUpdate(j.sale, {
-      rifFiscale: { numero: numero || 'auto', data: new Date().toISOString().slice(0, 10), matricola: 'FP-81 II RT', stato: 'emesso' },
+    if (j.sale) await Sale.findByIdAndUpdate(j.sale, {
+      rifFiscale: { numero: numero || 'auto', data: new Date().toISOString().slice(0, 10), matricola: '99IEB002430', stato: 'emesso' },
     }).catch(() => {});
   } else {
     j.stato = (j.tentativi || 0) >= 5 ? 'errore' : 'coda';

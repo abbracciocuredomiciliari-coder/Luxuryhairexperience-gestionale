@@ -102,6 +102,23 @@ export default function Agenda() {
   const setStato = async (a: any, stato: string) => {
     try { await api.patch(`/appointments/${a._id}/stato`, { stato }); setSel(null); carica(); } catch { /* noop */ }
   };
+  // Riapertura + spostamento di un appuntamento (anche da annullato per errore)
+  const [move, setMove] = useState(false);
+  const [moveData, setMoveData] = useState('');
+  const [moveOra, setMoveOra] = useState('');
+  const apriMove = (a: any) => {
+    const d = new Date(a.data);
+    setMoveData(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`);
+    setMoveOra(`${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`);
+    setMove(true);
+  };
+  const salvaMove = async (a: any) => {
+    setErr('');
+    try {
+      await api.patch(`/appointments/${a._id}`, { data: moveData, ora: moveOra });
+      setMove(false); setSel(null); carica();
+    } catch (e: any) { setErr(e?.response?.data?.message || 'Errore spostamento'); }
+  };
   const nomeOp = (ref: any) => operatori.find(o => String(o._id) === String(ref?._id || ref))?.nome || '—';
   const acquisisci = async (a: any) => {
     try {
@@ -343,9 +360,21 @@ export default function Agenda() {
               <button className="btn alt sm" onClick={() => setStato(sel, 'no_show')}>No show</button>
               <button className="btn danger sm" onClick={() => setStato(sel, 'annullato')}>Annulla</button>
             </>}
-            {(sel.stato === 'annullato' || sel.stato === 'no_show') &&
-              <button className="btn danger sm" onClick={() => elimina(sel)}>elimina</button>}
+            {sel.stato !== 'completato' &&
+              <button className="btn alt sm" onClick={() => move ? setMove(false) : apriMove(sel)}>{move ? '✕ chiudi sposta' : '🕑 Sposta'}</button>}
+            {(sel.stato === 'annullato' || sel.stato === 'no_show') && <>
+              <button className="btn sm" onClick={() => setStato(sel, 'prenotato')}>↺ Riapri</button>
+              <button className="btn danger sm" onClick={() => elimina(sel)}>elimina</button>
+            </>}
           </div>
+          {move && (
+            <div className="row mt" style={{ gap: 8, flexWrap: 'wrap' }}>
+              <input type="date" value={moveData} onChange={e => setMoveData(e.target.value)} />
+              <input type="time" value={moveOra} onChange={e => setMoveOra(e.target.value)} />
+              <button className="btn sm" onClick={() => salvaMove(sel)}>Salva nuovo orario</button>
+              <span className="muted small">la durata del servizio resta uguale · controlla i conflitti con l'operatore</span>
+            </div>
+          )}
         </div>
       )}
     </div>

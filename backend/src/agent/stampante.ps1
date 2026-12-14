@@ -65,6 +65,67 @@ while ($true) {
     $r = Invoke-RestMethod -Uri "$SERVER/api/printer/next" -Headers $headers -TimeoutSec 15
     if ($r.job) {
       $j = $r.job
+      if ($j.tipo -eq 'cortesia') {
+        # Scontrino NON fiscale di cortesia: elenco capi + codice LHX-<n> (barcode
+        # CODE128) da sparare con la pistola per aprire il reso/cambio.
+        $code = 'LHX-' + $j.numeroVendita
+        Write-Log "Scontrino di cortesia per vendita n.$($j.numeroVendita) ($code)"
+        $rows = ''
+        foreach ($x in $j.righe) {
+          $desc = ([string]$x.descrizione -replace '[<>&"'']', ' ' -replace '[^\x20-\x7E]', '?')
+          if ($desc.Length -gt 34) { $desc = $desc.Substring(0, 34) }
+          $rows += '<printNonFiscalNormal operator="1" data="' + $x.quantita + 'x ' + $desc + '"/>'
+        }
+        $xml = '<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><printerNonFiscal><beginNonFiscal operator="1"/>'
+          + '<printNonFiscalNormal operator="1" data="SCONTRINO DI CORTESIA"/>'
+          + '<printNonFiscalNormal operator="1" data="documento NON fiscale"/>'
+          + '<printNonFiscalNormal operator="1" data="LUXURY HAIR EXPERIENCE"/>'
+          + '<printNonFiscalNormal operator="1" data="------------------------------"/>'
+          + $rows
+          + '<printNonFiscalNormal operator="1" data="------------------------------"/>'
+          + '<printNonFiscalNormal operator="1" data="Per resi e cambi porta questo"/>'
+          + '<printNonFiscalNormal operator="1" data="scontrino - codice ' + $code + '"/>'
+          + '<printBarCode operator="1" code="' + $code + '" codeType="CODE128" width="2" height="48" hri="2"/>'
+          + '<endNonFiscal operator="1"/></printerNonFiscal></s:Body></s:Envelope>'
+        try {
+          $body = Invoke-Printer $xml "scontrino cortesia $code"
+          Invoke-RestMethod -Uri "$SERVER/api/printer/$($j._id)/report" -Method Post -Headers $headers `
+            -ContentType 'application/json' -Body (@{ ok = $true } | ConvertTo-Json) | Out-Null
+          Write-Log "Cortesia $code stampato" 'Green'
+        } catch {
+          $err = $_.Exception.Message
+          try {
+            Invoke-RestMethod -Uri "$SERVER/api/printer/$($j._id)/report" -Method Post -Headers $headers `
+              -ContentType 'application/json' -Body (@{ ok = $false; errore = $err } | ConvertTo-Json) | Out-Null
+          } catch { Write-Log "Impossibile segnalare l'errore al server: $($_.Exception.Message)" 'Yellow' }
+          Write-Log "Errore cortesia ${code}: $err" 'Red'
+        }
+        Start-Sleep -Seconds 4
+        continue
+      }
+      if ($j.tipo -eq 'chiusura' -or $j.tipo -eq 'lettura') {
+        # Comando fiscale: printZReport = chiusura giornata / printXReport = lettura
+        $cmd = if ($j.tipo -eq 'chiusura') { 'printZReport' } else { 'printXReport' }
+        Write-Log "Rapporto fiscale $cmd in coda: lo mando alla RT"
+        $xml = '<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><printerCommand><' + $cmd + ' operator="1"/></printerCommand></s:Body></s:Envelope>'
+        try {
+          $body = Invoke-Printer $xml "rapporto $cmd"
+          $num = ''
+          if ($body -match '(?:zReportNumber|xReportNumber|reportNumber)="(\d+)"') { $num = $Matches[1] }
+          Invoke-RestMethod -Uri "$SERVER/api/printer/$($j._id)/report" -Method Post -Headers $headers `
+            -ContentType 'application/json' -Body (@{ ok = $true; numero = $num } | ConvertTo-Json) | Out-Null
+          Write-Log "Rapporto $cmd ESEGUITO sulla RT" 'Green'
+        } catch {
+          $err = $_.Exception.Message
+          try {
+            Invoke-RestMethod -Uri "$SERVER/api/printer/$($j._id)/report" -Method Post -Headers $headers `
+              -ContentType 'application/json' -Body (@{ ok = $false; errore = $err } | ConvertTo-Json) | Out-Null
+          } catch { Write-Log "Impossibile segnalare l'errore al server: $($_.Exception.Message)" 'Yellow' }
+          Write-Log "Errore rapporto $cmd: $err" 'Red'
+        }
+        Start-Sleep -Seconds 4
+        continue
+      }
       Write-Log "Vendita n.$($j.numeroVendita): preparo XML ($($j.righe.Count) righe, EUR $('{0:F2}' -f ($j.totaleCent/100)))"
       $rows = ''
       foreach ($x in $j.righe) {

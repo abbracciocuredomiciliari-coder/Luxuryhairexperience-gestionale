@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import api from '../api';
+import { usePasskey } from '../context/Passkey';
 
 const dstr = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const euro = (c: number) => `€ ${(c / 100).toFixed(2)}`;
@@ -15,6 +16,8 @@ export default function Cassa() {
   const [verificato, setVerificato] = useState<Record<string, string>>({});
   const [nuovo, setNuovo] = useState({ tipo: 'entrata', reparto: 'parrucchiere', metodo: 'contanti', importo: '', nota: '' });
   const [msg, setMsg] = useState('');
+  const { chiedi } = usePasskey();
+  const [rtJob, setRtJob] = useState<any | null>(null);
 
   const carica = () => {
     api.get('/cash/movimenti', { params: { from: giorno, to: giorno } }).then(r => setMovs(r.data || []));
@@ -43,6 +46,32 @@ export default function Cassa() {
       });
       setVerificato({}); carica();
     } catch (e: any) { setMsg(e?.response?.data?.message || 'Errore chiusura'); }
+  };
+
+  // Rapporti fiscali sulla RT: X = lettura (non chiude), Z = chiusura fiscale
+  // giornaliera — l'equivalente del codice battuto la sera sul tastierino.
+  const mandaRT = async (tipo: 'lettura' | 'chiusura') => {
+    if (tipo === 'chiusura' && !window.confirm(
+      'CHIUSURA FISCALE (rapporto Z): chiude il giorno fiscale sulla RT — la stessa cosa che fai la sera dal tastierino. Si esegue una volta sola. Procedo?'
+    )) return;
+    setMsg('');
+    try {
+      const { data } = await api.post('/printer/chiusura', { tipo });
+      setRtJob(data);
+      pollRT(data._id);
+    } catch (e: any) { setMsg(e?.response?.data?.message || 'Errore invio alla RT'); }
+  };
+  const pollRT = (id: string) => {
+    let n = 0;
+    const t = setInterval(async () => {
+      n++;
+      try {
+        const { data } = await api.get('/printer/jobs');
+        const j = (data || []).find((x: any) => x._id === id);
+        if (j) setRtJob(j);
+        if (!j || j.stato === 'stampato' || j.stato === 'errore' || j.stato === 'annullato' || n > 15) clearInterval(t);
+      } catch { if (n > 15) clearInterval(t); }
+    }, 4000);
   };
 
   return (
@@ -142,6 +171,25 @@ export default function Cassa() {
               <button className="btn mt" onClick={chiudi}>Chiudi giornata</button>
             </>
           )}
+
+          {/* Rapporti fiscali sulla RT via ponte: X = lettura, Z = chiusura del giorno */}
+          <div style={{ marginTop: 22, borderTop: '1px solid var(--line)', paddingTop: 16 }}>
+            <h3 style={{ marginBottom: 6 }}>🖨 Stampante fiscale — rapporti RT</h3>
+            <p className="muted small">I comandi partono entro pochi secondi se il "Ponte stampante" è aperto sul PC del salone. La chiusura Z è la stessa che si batte la sera dal tastierino della stampante.</p>
+            <div className="row" style={{ gap: 10, flexWrap: 'wrap' }}>
+              <button className="btn alt" onClick={() => chiedi(() => mandaRT('lettura'))}>📄 Lettura giornaliera (X) — non chiude</button>
+              <button className="btn" style={{ background: 'var(--wine, #7a2545)' }} onClick={() => chiedi(() => mandaRT('chiusura'))}>🖨 CHIUSURA FISCALE (Z)</button>
+            </div>
+            {rtJob && (rtJob.tipo === 'lettura' || rtJob.tipo === 'chiusura') && (
+              <p className="mt">
+                {rtJob.stato === 'coda' && '⏳ In coda — il ponte la prende entro pochi secondi…'}
+                {rtJob.stato === 'inviato' && '🖨 In esecuzione sulla RT…'}
+                {rtJob.stato === 'stampato' && `✅ Fatto — ${rtJob.tipo === 'chiusura' ? 'chiusura Z' : 'lettura X'}${rtJob.numeroScontrino ? ` n. ${rtJob.numeroScontrino}` : ''} eseguita dalla RT`}
+                {rtJob.stato === 'errore' && `⚠ Errore RT: ${rtJob.errore || 'la stampante non ha risposto'}`}
+                {rtJob.stato === 'annullato' && '✕ Tolto dalla coda'}
+              </p>
+            )}
+          </div>
         </div>
       )}
 

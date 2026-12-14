@@ -13,6 +13,11 @@ const rigaSchema = new mongoose.Schema({
   scontoPerc: { type: Number, default: 0 },           // sconto % applicato sulla riga
   prezzoAcquistoCent: { type: Number, default: 0 },   // costo al momento della vendita
   stornata: { type: Boolean, default: false },        // reso/cambio della sola riga
+  // Riga "cassa libera" parrucchiere: chi e chi ha eseguito
+  cliente: { type: mongoose.Schema.Types.ObjectId, ref: 'Client' },
+  clienteNome: { type: String, default: '' },
+  operatore: { type: String, default: '' },
+  prodottoParrucchiere: { type: Boolean, default: false }, // prodotto, non servizio
 }, { _id: false });
 
 const saleSchema = new mongoose.Schema({

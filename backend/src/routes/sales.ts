@@ -24,6 +24,28 @@ router.get('/', async (req, res) => {
   res.json(await Sale.find(q).populate('client', 'firstName lastName').sort({ numero: -1 }).limit(300));
 });
 
+// GET /api/sales/cerca-articolo/:codice — pistola: trova le vendite attive che
+// contengono l'articolo (codiceBarra o alias) → apertura diretta reso/cambio
+router.get('/cerca-articolo/:codice', async (req, res) => {
+  const code = String(req.params.codice || '').trim();
+  const p = await Product.findOne({ $or: [{ codiceBarra: code }, { barcodes: code }] }).select('nome').lean();
+  if (!p) return res.status(404).json({ message: `Articolo ${code} non trovato in boutique` });
+  const vendite = await Sale.find({ stornata: false, 'righe.rifId': p._id })
+    .populate('client', 'firstName lastName').sort({ numero: -1 }).limit(20).lean();
+  res.json({ prodotto: p, vendite });
+});
+
+// GET /api/sales/cortesia/:codice — lo scontrino di cortesia ha il barcode
+// LHX-<numero>: la pistola lo legge e si apre direttamente il reso/cambio.
+// Accetta "LHX-65", "LHX65" o il numero vendita digitato a mano.
+router.get('/cortesia/:codice', async (req, res) => {
+  const m = String(req.params.codice || '').trim().match(/^(?:lhx-?)?(\d{1,6})$/i);
+  if (!m) return res.status(404).json({ message: 'Codice cortesia non valido' });
+  const v = await Sale.findOne({ numero: Number(m[1]) }).populate('client', 'firstName lastName').lean();
+  if (!v) return res.status(404).json({ message: `Vendita n. ${m[1]} non trovata` });
+  res.json(v);
+});
+
 // GET /api/sales/utile?from=&to= — margine articoli: vendite non stornate
 // + ordini sito non annullati, raggruppato per articolo.
 router.get('/utile', requireElevated, async (req, res) => {

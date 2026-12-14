@@ -15,9 +15,9 @@ router.get('/all', requireAuth, async (_req, res) => {
 });
 
 router.post('/', requireAuth, requireElevated, async (req, res) => {
-  const { nome, categoria, durataMinuti, prezzo, descrizione } = req.body || {};
+  const { nome, categoria, reparto, durataMinuti, prezzo, prezzoDa, descrizione } = req.body || {};
   if (!nome || !durataMinuti) return res.status(400).json({ message: 'Nome e durata obbligatori' });
-  const s = await Service.create({ nome, categoria, durataMinuti, prezzo, descrizione });
+  const s = await Service.create({ nome, categoria, reparto, durataMinuti, prezzo, prezzoDa, descrizione });
   res.status(201).json(s);
 });
 

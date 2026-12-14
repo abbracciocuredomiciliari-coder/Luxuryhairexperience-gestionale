@@ -17,18 +17,47 @@ export default function Vendite() {
   const [err, setErr] = useState('');
   const [utile, setUtile] = useState<any | null>(null);
   const [showUtile, setShowUtile] = useState(false);
+  // Report utile con filtro periodo: oggi / settimana / mese / storico / da-a
+  const [utileRep, setUtileRep] = useState<any | null>(null);
+  const [utilePer, setUtilePer] = useState('storico');
+  const [utileDa, setUtileDa] = useState('');
+  const [utileA, setUtileA] = useState('');
+  const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const caricaUtileRep = (per = utilePer, da = utileDa, a = utileA) => {
+    const params: any = {};
+    const oggi = new Date();
+    if (per === 'oggi') params.from = params.to = ymd(oggi);
+    else if (per === 'settimana') { const s = new Date(oggi); s.setDate(s.getDate() - ((oggi.getDay() + 6) % 7)); params.from = ymd(s); params.to = ymd(oggi); }
+    else if (per === 'mese') { params.from = ymd(new Date(oggi.getFullYear(), oggi.getMonth(), 1)); params.to = ymd(oggi); }
+    else if (per === 'custom') { if (da) params.from = da; if (a) params.to = a; }
+    api.get('/sales/utile', { params }).then(r => setUtileRep(r.data)).catch(() => setUtileRep(null));
+  };
+  const apriUtile = () => setShowUtile(v => { if (!v) caricaUtileRep(); return !v; });
   const [scan, setScan] = useState('');
   const [scanMsg, setScanMsg] = useState('');
-  const [scontrino, setScontrino] = useState(true);   // manda lo scontrino fiscale alla RT
+  const [scontrino, setScontrino] = useState(false);  // RT SPENTA di default: lo scontrino fiscale parte solo da comando mirato
   const [msg, setMsg] = useState('');                  // conferma operazioni (scontrino in coda ecc.)
   const [libDesc, setLibDesc] = useState('');          // vendita libera (tipo tastierino cassa)
   const [libPrezzo, setLibPrezzo] = useState('');
+  const [libQty, setLibQty] = useState(1);             // tasto X: quantità prima del prezzo
+  const [libSc, setLibSc] = useState(0);               // tasto Sconto %: prossime cifre = %
+  const [libMode, setLibMode] = useState<'prezzo' | 'sconto'>('prezzo');
+  const [libCli, setLibCli] = useState<any | null>(null); // cliente agganciato (parrucchiere)
+  const [cliQ, setCliQ] = useState('');
+  const [cliRes, setCliRes] = useState<any[]>([]);
+  const [libOp, setLibOp] = useState('');              // operatore che ha eseguito
+  const [libProd, setLibProd] = useState(false);       // è un prodotto, non un servizio
+  const [operatori, setOperatori] = useState<any[]>([]);
   const [posTab, setPosTab] = useState<'servizi' | 'prodotti'>('servizi'); // cassa touchscreen
   const [scGlobale, setScGlobale] = useState(false);   // sconto su tutto lo scontrino (opzionale)
   const [scPerc, setScPerc] = useState(10);            // default 10% quando lo attivi
+  const [editVoci, setEditVoci] = useState(false);     // modalità modifica tile servizi
+  const [servForm, setServForm] = useState<any | null>(null); // form modifica/nuovo servizio
+  const [prodForm, setProdForm] = useState<any | null>(null); // form modifica articolo boutique
 
   const carica = () => {
     api.get('/sales').then(r => setVendite(r.data || []));
+    api.get('/printer/jobs').then(r => setJobs(r.data || [])).catch(() => {});
     // Utile = dato riservato: si carica solo se la passkey è sbloccata
     if (localStorage.getItem('lux_elev')) {
       api.get('/sales/utile').then(r => setUtile(r.data)).catch(() => setUtile(null));
@@ -38,6 +67,10 @@ export default function Vendite() {
     carica();
     api.get('/products', { params: { attivi: '1' } }).then(r => setProdotti(r.data || []));
     api.get('/services/all').then(r => setServizi((r.data || []).filter((s: any) => s.attivo)));
+    api.get('/operators').then(r => setOperatori(r.data || [])).catch(() => {});
+    // La coda RT si aggiorna da sola: l'agente sul PC preleva ogni ~4 secondi
+    const t = setInterval(() => api.get('/printer/jobs').then(r => setJobs(r.data || [])).catch(() => {}), 6000);
+    return () => clearInterval(t);
   }, []);
 
   // Sconto globale: spunta → si applica a tutte le righe; togli → torna il listino
@@ -57,21 +90,26 @@ export default function Vendite() {
   const [selOn, setSelOn] = useState(false);
   const [selPerc, setSelPerc] = useState(10);
   const [selLib, setSelLib] = useState('');           // prezzo manuale per "su consulenza"
+  const [selMan, setSelMan] = useState('');           // importo adattato a mano (sovrascrive listino+sconto)
   const [posGruppo, setPosGruppo] = useState('donna'); // macro-categoria parrucchiere
   const [padOpen, setPadOpen] = useState(false);       // tastierino cassa libera
   const [scanOpen, setScanOpen] = useState(false);     // campo ricerca/scansione articolo
   const [showStorico, setShowStorico] = useState(false); // storico vendite nascosto dietro il menu
+  const [jobs, setJobs] = useState<any[]>([]);           // coda scontrini fiscali RT
 
   const apriSel = (tipo: 'prodotto' | 'servizio', item: any) => {
     setSel({ tipo, item });
     setSelOn(scGlobale);
     setSelPerc(scGlobale ? scPerc : 10);
     setSelLib('');
+    setSelMan('');
   };
 
   const selListino = sel ? (sel.tipo === 'prodotto' ? sel.item.prezzoCent : Math.round((sel.item.prezzo || 0) * 100)) : 0;
   const selBase = selListino || Math.round(parseFloat(selLib.replace(',', '.')) * 100) || 0;
   const selPrezzo = sel ? Math.round(selBase * (100 - (selOn ? selPerc : 0)) / 100) : 0;
+  const selManCent = Math.round(parseFloat((selMan || '').replace(',', '.')) * 100);
+  const selFinale = selManCent > 0 ? selManCent : selPrezzo;
 
   // Lettore barcode: mostra il pannello articolo (prezzo + sconto) prima di aggiungere
   const scansione = async () => {
@@ -84,7 +122,18 @@ export default function Vendite() {
       setPosTab('prodotti');
       apriSel('prodotto', p);
       setScan('');
-    } catch { setScanMsg(`Codice ${code} non trovato in boutique`); }
+    } catch {
+      // Non è un articolo → prova come codice buono negozio (LUX-BUONO-…)
+      try {
+        const { data: b } = await api.get(`/sales/buono/${encodeURIComponent(code)}`);
+        if (b.attivo && b.residuoCent > 0) {
+          setForm(true); setBuonoCod(b.codice); setBuonoInfo(b); setScan('');
+          setScanMsg(`🎟 Buono ${b.codice} applicato — copre ${euro(b.residuoCent)}`);
+          return;
+        }
+        setScanMsg(`Buono ${code} esaurito o non attivo`);
+      } catch { setScanMsg(`Codice ${code} non trovato in boutique`); }
+    }
   };
 
   const confermaSel = () => {
@@ -97,22 +146,55 @@ export default function Vendite() {
     else setRighe([...righe, {
       tipo: sel.tipo, rifId: item._id, descrizione: item.nome,
       reparto: sel.tipo === 'prodotto' ? 'abbigliamento' : (item.reparto || 'parrucchiere'),
-      quantita: 1, prezzoCent: selPrezzo, prezzoListino: selBase, scontoPerc: perc,
+      quantita: 1, prezzoCent: selFinale, prezzoListino: selManCent > 0 ? selManCent : selBase, scontoPerc: selManCent > 0 ? 0 : perc,
       prezzoAcquistoCent: sel.tipo === 'prodotto' ? (item.prezzoAcquistoCent || 0) : 0,
     }]);
     setScanMsg(`${item.nome} — ${euro(selPrezzo)}`);
     setSel(null);
   };
 
-  // Voce libera con tastierino: descrizione + importo per merce non in catalogo.
-  // Finisce nello scontrino RT e in cassa, senza scarico giacenza.
-  const digLib = (d: string) => setLibPrezzo(p => d === '.' ? (p.includes('.') ? p : p + '.') : (p + d).slice(0, 9));
-  const aggiungiLibera = () => {
-    const p = Math.round(parseFloat(libPrezzo.replace(',', '.')) * 100);
-    if (!libDesc.trim() || !(p > 0)) return;
-    setRighe([...righe, { tipo: 'libera', rifId: null, descrizione: libDesc.trim(), reparto: 'generico', quantita: 1, prezzoCent: p, prezzoListino: p, scontoPerc: 0, prezzoAcquistoCent: 0 }]);
-    setLibDesc(''); setLibPrezzo(''); setPadOpen(false);
+  // ── Tastierino stile RT (Epson): cifre = importo, X = quantità, Sconto % = %,
+  // Rep.1/Sub Totale = batti la riga, Contante = chiudi e incassa, Void/Storno.
+  const digLib = (d: string) => {
+    if (libMode === 'sconto') { setLibSc(p => Math.min(90, p * 10 + Number(d))); return; }
+    setLibPrezzo(p => d === '.' ? (p.includes('.') ? p : p + '.') : (p + d).slice(0, 9));
   };
+  const pressX = () => {
+    const n = parseInt(libPrezzo, 10);
+    if (n > 0) { setLibQty(Math.min(99, n)); setLibPrezzo(''); }
+  };
+  const voidKey = () => {
+    if (libMode === 'sconto') { setLibSc(0); setLibMode('prezzo'); return; }
+    if (libPrezzo) setLibPrezzo(p => p.slice(0, -1));
+    else if (righe.length) setRighe(righe.slice(0, -1));   // Void senza importo = storna ultima riga
+  };
+  const resetLib = () => {
+    setLibDesc(''); setLibPrezzo(''); setLibQty(1); setLibSc(0); setLibMode('prezzo');
+    setLibCli(null); setCliQ(''); setCliRes([]); setLibOp(''); setLibProd(false);
+  };
+  const aggiungiLibera = () => {
+    const base = Math.round(parseFloat(libPrezzo.replace(',', '.')) * 100);
+    if (!(base > 0)) return;
+    const reparto = posTab === 'servizi' ? 'parrucchiere' : 'abbigliamento';
+    const descrizione = libDesc.trim() || (posTab === 'servizi' ? 'Servizio parrucchiere' : 'Voce libera');
+    setRighe([...righe, {
+      tipo: 'libera', rifId: null, descrizione, reparto,
+      quantita: libQty, prezzoCent: Math.round(base * (100 - libSc) / 100),
+      prezzoListino: base, scontoPerc: libSc, prezzoAcquistoCent: 0,
+      cliente: libCli?._id, clienteNome: libCli ? `${libCli.firstName || ''} ${libCli.lastName || ''}`.trim() : '',
+      operatore: libOp, prodottoParrucchiere: posTab === 'servizi' && libProd,
+    }]);
+    resetLib();
+  };
+  // Ricerca cliente per la riga libera parrucchiere (facoltativa)
+  useEffect(() => {
+    if (!padOpen || posTab !== 'servizi' || libCli) { setCliRes([]); return; }
+    const q = cliQ.trim();
+    if (q.length < 2) { setCliRes([]); return; }
+    const t = setTimeout(() => api.get('/clients', { params: { q } })
+      .then(r => setCliRes((r.data || []).slice(0, 6))).catch(() => {}), 250);
+    return () => clearTimeout(t);
+  }, [cliQ, padOpen, posTab, libCli]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Macro-gruppi parrucchiere: menu principale invece di tante tile sparse
   const GRUPPI = [
@@ -132,6 +214,38 @@ export default function Vendite() {
     setRighe(righe.map((x, j) => j === i ? { ...x, scontoPerc: p, prezzoCent: Math.round(x.prezzoListino * (100 - p) / 100) } : x));
   };
 
+  // Modifica diretta delle voci di cassa (passkey): si riflette su listino e sito
+  const apriServForm = (s: any | null) => chiedi(() => setServForm(
+    s ? { id: s._id, nome: s.nome, categoria: s.categoria || 'Capelli', reparto: s.reparto || 'parrucchiere', durataMinuti: s.durataMinuti || 60, prezzo: s.prezzo, prezzoDa: !!s.prezzoDa }
+      : { id: null, nome: '', categoria: 'Capelli', reparto: 'parrucchiere', durataMinuti: 60, prezzo: 0, prezzoDa: false }));
+  const salvaServizio = async () => {
+    setErr('');
+    const body = { nome: (servForm.nome || '').trim(), categoria: servForm.categoria, reparto: servForm.reparto, durataMinuti: Number(servForm.durataMinuti) || 60, prezzo: Number(servForm.prezzo) || 0, prezzoDa: !!servForm.prezzoDa };
+    try {
+      if (servForm.id) await api.put(`/services/${servForm.id}`, body);
+      else await api.post('/services', body);
+      setServForm(null);
+      api.get('/services/all').then(r => setServizi((r.data || []).filter((s: any) => s.attivo)));
+    } catch (e: any) { setErr(e?.response?.data?.message || 'Errore salvataggio voce'); }
+  };
+  const apriProdForm = (p: any) => chiedi(() => setProdForm({ id: p._id, nome: p.nome, prezzo: (p.prezzoCent / 100).toFixed(2), prezzoAcquisto: ((p.prezzoAcquistoCent || 0) / 100).toFixed(2) }));
+  const salvaProdotto = async () => {
+    setErr('');
+    try {
+      await api.put(`/products/${prodForm.id}`, {
+        nome: (prodForm.nome || '').trim(),
+        prezzoCent: Math.round(parseFloat(prodForm.prezzo.replace(',', '.')) * 100),
+        prezzoAcquistoCent: Math.round(parseFloat(prodForm.prezzoAcquisto.replace(',', '.')) * 100),
+      });
+      const id = prodForm.id;
+      setProdForm(null);
+      const { data: lista } = await api.get('/products', { params: { attivi: '1' } });
+      setProdotti(lista || []);
+      if (sel?.tipo === 'prodotto' && sel.item._id === id) setSel({ tipo: 'prodotto', item: (lista || []).find((p: any) => p._id === id) || sel.item });
+    } catch (e: any) { setErr(e?.response?.data?.message || 'Errore salvataggio articolo'); }
+  };
+  const categorieServizi = [...new Set(servizi.map((s: any) => s.categoria).filter(Boolean))] as string[];
+
   const totale = righe.reduce((s, r) => s + r.prezzoCent * r.quantita, 0);
   const ivaTotale = totale - Math.round(totale / 1.22);
 
@@ -149,10 +263,10 @@ export default function Vendite() {
   const buonoCopre = buonoInfo ? Math.min(buonoInfo.residuoCent, totale) : 0;
   const daIncassare = totale - buonoCopre;
 
-  const conferma = async () => {
+  const conferma = async (metOverride?: string) => {
     setErr('');
     try {
-      const { data: v } = await api.post('/sales', { righe, metodo, note: nota, codiceBuono: buonoInfo ? buonoCod.trim() : undefined });
+      const { data: v } = await api.post('/sales', { righe, metodo: metOverride || metodo, note: nota, codiceBuono: buonoInfo ? buonoCod.trim() : undefined });
       const residuoMsg = v?.buonoResiduoCent > 0 ? ` · sul buono restano ${euro(v.buonoResiduoCent)}` : '';
       if (scontrino && v?._id) {
         try {
@@ -175,21 +289,166 @@ export default function Vendite() {
   };
 
   // Reso/cambio di una sola riga: rientra in giacenza e poi si sceglie
-  // tra rimborso in cassa e buono spendibile in negozio (codice LUX-BUONO-…)
+  // tra rimborso in cassa, buono spendibile in negozio o cambio articolo.
+  // Il cambio usa il credito-buono interno per chiudere la differenza.
   const [resoV, setResoV] = useState<any | null>(null);
   const [resoQ, setResoQ] = useState<Record<number, number>>({});
   const [buonoEmesso, setBuonoEmesso] = useState<any | null>(null);
   const [buonoMail, setBuonoMail] = useState('');
   const [buonoMailInvio, setBuonoMailInvio] = useState(false);
-  const stornaRiga = async (v: any, i: number, r: any, modalita: 'cassa' | 'buono') => {
+  const [cambio, setCambio] = useState<any | null>(null); // step 2: articoli nuovi da sparare
+  const chiudiReso = () => { setResoV(null); setResoQ({}); setCambio(null); };
+
+  // Pistola: spari l'articolo reso → trova la vendita che lo contiene →
+  // si apre direttamente la finestra reso/cambio (o la lista se è in più vendite)
+  const [trovaArt, setTrovaArt] = useState('');
+  const [trovaRes, setTrovaRes] = useState<{ prodotto: any; vendite: any[] } | null>(null);
+  const trovaVendita = async () => {
+    const code = trovaArt.trim();
+    if (!code) return;
+    setErr('');
+    const apriReso = (v: any) => chiedi(() => { setResoV(v); setTrovaArt(''); setTrovaRes(null); });
+    // Barcode dello scontrino di cortesia (LHX-<n>) → vendita diretta
+    if (/^lhx-?\d+$/i.test(code)) {
+      try { return apriReso((await api.get(`/sales/cortesia/${encodeURIComponent(code)}`)).data); }
+      catch (e: any) { return setErr(e?.response?.data?.message || 'Codice cortesia non trovato'); }
+    }
+    try {
+      const { data } = await api.get(`/sales/cerca-articolo/${encodeURIComponent(code)}`);
+      setTrovaRes(data);
+      setTrovaArt('');
+      if (data.vendite.length === 0) setErr(`"${data.prodotto.nome}" non compare in nessuna vendita attiva`);
+      else if (data.vendite.length === 1) chiedi(() => setResoV(data.vendite[0]));
+    } catch (e: any) {
+      // Codice numerico che non è un articolo: forse è il numero della vendita
+      if (/^\d{1,6}$/.test(code)) {
+        try { return apriReso((await api.get(`/sales/cortesia/${code}`)).data); } catch { /* non è nemmeno una vendita */ }
+      }
+      setTrovaRes(null); setErr(e?.response?.data?.message || 'Errore ricerca');
+    }
+  };
+  // Scontrino di cortesia (non fiscale) per il cambio: esce dalla RT col codice LHX-<n>
+  const stampaCortesia = async (v: any) => {
+    try {
+      await api.post('/printer/cortesia', { saleId: v._id });
+      setMsg(`Cortesia LHX-${v.numero} in coda — esce dalla RT entro pochi secondi (ponte aperto sul PC)`);
+      ricaricaJobs();
+    } catch (e: any) { setErr(e?.response?.data?.message || 'Errore cortesia'); }
+  };
+  const stornaRiga = async (v: any, i: number, r: any, modalita: 'cassa' | 'buono' | 'cambio') => {
     const q = Math.min(Math.max(1, resoQ[i] || r.quantita), r.quantita);
     const motivo = window.prompt(`Reso ${q}× ${r.descrizione} da vendita n. ${v.numero} — motivo (es. cambio taglia):`);
     if (motivo === null) return;
     try {
-      const { data } = await api.post(`/sales/${v._id}/storno-riga`, { indice: i, quantita: q, motivo, modalita });
-      if (data?.buono) setBuonoEmesso(data.buono);
-      setResoV(null); setResoQ({}); carica();
+      const { data } = await api.post(`/sales/${v._id}/storno-riga`, { indice: i, quantita: q, motivo, modalita: modalita === 'cambio' ? 'buono' : modalita });
+      if (modalita === 'cambio') {
+        setResoV(data.sale || v);
+        setCambio({ buono: data.buono, righe: [], scan: '', scanMsg: '', metodo: 'contanti' });
+      } else {
+        if (data?.buono) setBuonoEmesso(data.buono);
+        chiudiReso();
+      }
+      carica();
     } catch (e: any) { setErr(e?.response?.data?.message || 'Errore reso'); }
+  };
+
+  // Cambio: sparo del nuovo articolo che prende il posto del reso
+  const cambioScan = async () => {
+    const code = (cambio?.scan || '').trim();
+    if (!code) return;
+    try {
+      const { data: p } = await api.get(`/products/barcode/${code}`);
+      const i = cambio.righe.findIndex((x: any) => x.rifId === p._id);
+      const righe = i >= 0
+        ? cambio.righe.map((x: any, j: number) => j === i ? { ...x, quantita: x.quantita + 1 } : x)
+        : [...cambio.righe, { tipo: 'prodotto', rifId: p._id, descrizione: p.nome, reparto: 'abbigliamento', quantita: 1, prezzoCent: p.prezzoCent, prezzoListino: p.prezzoCent, scontoPerc: 0, prezzoAcquistoCent: p.prezzoAcquistoCent || 0 }];
+      setCambio({ ...cambio, righe, scan: '', scanMsg: `${p.nome} — ${euro(p.prezzoCent)} · disp. ${p.giacenza}` });
+    } catch { setCambio({ ...cambio, scanMsg: `Codice ${code} non trovato in boutique` }); }
+  };
+  const cambioTot = cambio?.righe.reduce((s: number, r: any) => s + r.prezzoCent * r.quantita, 0) || 0;
+  const cambioDiff = cambioTot - (cambio?.buono?.residuoCent || 0);
+  const confermaCambio = async () => {
+    if (!cambio?.righe.length) return;
+    setErr('');
+    try {
+      const { data: v } = await api.post('/sales', {
+        righe: cambio.righe, metodo: cambio.metodo,
+        codiceBuono: cambio.buono.codice,
+        note: `Cambio su reso vendita n. ${resoV?.numero || ''}`,
+      });
+      if (scontrino && v?._id) { try { await api.post('/printer/enqueue', { saleId: v._id }); } catch { /* coda RT opzionale */ } }
+      const resto = v?.buonoResiduoCent > 0 ? ` — restano ${euro(v.buonoResiduoCent)} sul buono ${cambio.buono.codice}` : '';
+      setMsg(`Cambio registrato — vendita n. ${v.numero}${resto}`);
+      chiudiReso(); carica();
+    } catch (e: any) { setErr(e?.response?.data?.message || 'Errore cambio'); }
+  };
+
+  // Tasto "Contante" del tastierino = chiudi la vendita incassando in contanti
+  const pagaContante = () => { if (righe.length) conferma('contanti'); };
+
+  // Pannello cassa libera con tastierino in stile tastierino Epson RT:
+  // stesse cifre/funzioni usate sul registratore per battere lo scontrino.
+  const renderPad = () => {
+    const parr = posTab === 'servizi';
+    return (
+      <div className="mb" style={{ background: '#262b20', border: '1px solid #3c4434', borderRadius: 14, padding: 14, maxWidth: 400, color: '#e8e4d8' }}>
+        <input placeholder={parr ? 'Di cosa si tratta? (es. piega extra, acconto…)' : 'Cosa è? (es. accessorio, acconto…)'}
+          value={libDesc} onChange={e => setLibDesc(e.target.value)} style={{ width: '100%', marginBottom: 8 }} />
+        {parr && <>
+          <div style={{ position: 'relative', marginBottom: 8 }}>
+            {libCli
+              ? <div className="row" style={{ gap: 6, margin: '4px 0' }}><span className="tag">👤 {libCli.firstName} {libCli.lastName}</span>
+                  <button className="linkbtn" style={{ color: '#e8e4d8' }} onClick={() => setLibCli(null)}>✕ togli</button></div>
+              : <input placeholder="👤 Cliente (facoltativo) — nome o telefono" value={cliQ}
+                  onChange={e => setCliQ(e.target.value)} style={{ width: '100%' }} />}
+            {cliRes.length > 0 && !libCli && (
+              <div style={{ position: 'absolute', top: '100%', left: 0, right: 0, background: '#fff', border: '1px solid #d8d2c4', borderRadius: 8, zIndex: 5, maxHeight: 190, overflow: 'auto', color: '#294935' }}>
+                {cliRes.map(c => (
+                  <button key={c._id} type="button" onClick={() => { setLibCli(c); setCliQ(''); setCliRes([]); }}
+                    style={{ display: 'block', width: '100%', textAlign: 'left', padding: '8px 10px', background: 'none', border: 0, borderBottom: '1px solid #edf1eb' }}>
+                    {c.firstName} {c.lastName} <small className="muted">{c.phone || ''}</small>
+                  </button>
+                ))}
+              </div>)}
+          </div>
+          <div className="row" style={{ gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>
+            <select value={libOp} onChange={e => setLibOp(e.target.value)} style={{ flex: 1, minWidth: 160 }}>
+              <option value="">👩‍💼 Chi l'ha eseguito? (facoltativo)</option>
+              {operatori.map((o: any) => <option key={o._id} value={o.nome}>{o.nome}</option>)}
+            </select>
+            <label className="checkrow" style={{ color: '#e8e4d8' }}>
+              <input type="checkbox" checked={libProd} onChange={e => setLibProd(e.target.checked)} /> È un prodotto
+            </label>
+          </div>
+        </>}
+        <div style={{ fontSize: '1.7rem', fontWeight: 700, textAlign: 'right', background: '#10140e', color: '#d6f0c2', fontFamily: 'monospace', borderRadius: 8, padding: '6px 12px', marginBottom: 10 }}>
+          {libQty > 1 ? `${libQty} × ` : ''}€ {libPrezzo || '0'}{libSc > 0 ? `  −${libSc}%` : ''}
+        </div>
+        <div className="rt-pad">
+          <button className="rt-f dim" disabled>TG</button>
+          <button className="rt-f" onClick={() => setPadOpen(false)}>Chiave</button>
+          <button className="rt-f" onClick={() => setRighe(righe.slice(0, -1))}>Storno</button>
+          <button className="rt-f neg" onClick={() => { if (!righe.length || window.confirm('Annullare TUTTO lo scontrino in preparazione?')) setRighe([]); }}>All Void</button>
+          <button className="rt-f" onClick={() => { setLibPrezzo(''); setLibSc(0); setLibQty(1); setLibMode('prezzo'); }}>CL<br />Clear</button>
+          <button className="rt-f" onClick={pressX}>X</button>
+          <button className={`rt-f ${libMode === 'sconto' ? 'on' : ''}`} onClick={() => setLibMode(m => m === 'sconto' ? 'prezzo' : 'sconto')}>Sconto %</button>
+          <button className="rt-f" onClick={voidKey}>Void</button>
+          {['7', '8', '9'].map(d => <button key={d} className="rt-n" onClick={() => digLib(d)}>{d}</button>)}
+          <button className="rt-f" onClick={aggiungiLibera}>Rep.1</button>
+          {['4', '5', '6'].map(d => <button key={d} className="rt-n" onClick={() => digLib(d)}>{d}</button>)}
+          <button className="rt-f" onClick={() => libPrezzo ? aggiungiLibera() : setMsg(`Subtotale scontrino: ${euro(totale)}`)}>Sub<br />Totale</button>
+          {['1', '2', '3'].map(d => <button key={d} className="rt-n" onClick={() => digLib(d)}>{d}</button>)}
+          <button className="rt-f rt-cont" onClick={pagaContante} disabled={!righe.length}>Contante</button>
+          <button className="rt-n" onClick={() => digLib('0')}>0</button>
+          <button className="rt-n" onClick={() => digLib('00')}>000</button>
+          <button className="rt-n" onClick={() => digLib('.')}>,</button>
+        </div>
+        <div className="row" style={{ gap: 8, marginTop: 10 }}>
+          <button className="btn" style={{ flex: 1 }} onClick={aggiungiLibera} disabled={!libPrezzo.trim()}>➕ AGGIUNGI RIGA</button>
+          <button className="linkbtn" style={{ color: '#e8e4d8' }} onClick={() => setPadOpen(false)}>Chiudi</button>
+        </div>
+      </div>
+    );
   };
 
   const rifFiscale = async (v: any) => {
@@ -199,19 +458,65 @@ export default function Vendite() {
     carica();
   };
 
+  // Coda scontrini RT: ultimo job della vendita (coda / inviato / errore / annullato)
+  const jobDi = (v: any) => jobs.find((j: any) => String(j.sale) === String(v._id));
+  const ricaricaJobs = () => api.get('/printer/jobs').then(r => setJobs(r.data || [])).catch(() => {});
+  const stampaOra = async (j: any) => {
+    try {
+      await api.post(`/printer/${j._id}/stampa`);
+      setMsg(`Scontrino vendita n. ${j.numeroVendita} rimesso in coda — la RT stampa entro pochi secondi (ponte aperto sul PC)`);
+      ricaricaJobs();
+    } catch (e: any) { setErr(e?.response?.data?.message || 'Errore'); }
+  };
+  const togliCoda = async (j: any) => {
+    if (!window.confirm(`Togliere dalla coda lo scontrino della vendita n. ${j.numeroVendita}?\nPoi lo battete a mano sul tastierino della RT e annotate il numero con "annota RT".`)) return;
+    try {
+      await api.post(`/printer/${j._id}/annulla`);
+      setMsg('Scontrino tolto dalla coda — battelo sul tastierino della RT e poi usa "annota RT" sulla vendita');
+      ricaricaJobs();
+    } catch (e: any) { setErr(e?.response?.data?.message || 'Errore'); }
+  };
+
   return (
     <div className="fade-in">
       <div className="row between mb">
         <h3>Vendite e promemoria interni</h3>
         <div className="row">
           {elev
-            ? (utile && <button className="btn alt sm" onClick={() => setShowUtile(v => !v)}>Utile articoli: {euro(utile.utileCent)}</button>)
-            : <button className="btn alt sm" onClick={() => chiedi(() => setShowUtile(true))}>🔒 Utile</button>}
+            ? (utile && <button className="btn alt sm" onClick={apriUtile}>Utile articoli: {euro(utile.utileCent)}</button>)
+            : <button className="btn alt sm" onClick={() => chiedi(() => { setShowUtile(true); caricaUtileRep(); })}>🔒 Utile</button>}
           <button className="btn alt" onClick={() => setShowStorico(v => !v)}>{showStorico ? '▾ Chiudi storico' : '☰ Storico vendite'}</button>
           <button className="btn" onClick={() => setForm(v => !v)}>＋ Nuova vendita</button>
         </div>
       </div>
       <p className="muted small">I promemoria sono documenti interni <b>NON FISCALI</b>: il documento fiscale va emesso sul registratore telematico e il riferimento va annotato sulla vendita.</p>
+      {/* Pistola: trova la vendita dall'articolo e apri il reso/cambio */}
+      <div className="row mb wrap" style={{ gap: 8, alignItems: 'center' }}>
+        <span style={{ fontSize: '1.3rem' }}>🔫</span>
+        <input value={trovaArt} onChange={e => setTrovaArt(e.target.value)}
+          onKeyDown={e => { if (e.key === 'Enter') trovaVendita(); }}
+          placeholder="Reso/cambio rapido: spara l'articolo o il codice LHX dello scontrino di cortesia + Invio"
+          style={{ flex: 1, minWidth: 240, fontSize: '1.1rem', padding: '11px 13px', borderRadius: 10, border: '1.5px solid var(--line)' }} />
+        <button className="btn alt" onClick={trovaVendita}>Vai al reso</button>
+      </div>
+      {trovaRes && trovaRes.vendite.length > 1 && (
+        <div className="mPanel" style={{ marginBottom: 14 }}>
+          <b>«{trovaRes.prodotto.nome}» è in {trovaRes.vendite.length} vendite</b>
+          <span className="muted small"> — scegli quella del cliente:</span>
+          {trovaRes.vendite.map((v: any) => (
+            <div key={v._id} className="row between wrap" style={{ gap: 8, padding: '9px 0', borderTop: '1px solid var(--line)' }}>
+              <div>
+                <b>n. {v.numero}</b> <span className="muted small">{new Date(v.createdAt).toLocaleString('it-IT', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</span>
+                <div className="muted small">{(v.righe || []).map((r: any) => `${r.quantita}× ${r.descrizione}`).join(' · ')}</div>
+              </div>
+              <div className="row" style={{ gap: 10, alignItems: 'center' }}>
+                <b>{euro(v.totaleCent)}</b>
+                <button className="btn sm" onClick={() => chiedi(() => setResoV(v))}>⇄ reso/cambio</button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
       {err && <div className="err mb">{err}</div>}
       {msg && <div className="mb" style={{ background: '#eef7e9', border: '1px solid #bcd9a8', borderRadius: 8, padding: '10px 14px' }}>{msg}</div>}
 
@@ -224,30 +529,63 @@ export default function Vendite() {
               {new Date(vendite[0].createdAt).toLocaleDateString('it-IT')} {new Date(vendite[0].createdAt).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })}
               {' · '}{vendite[0].righe.map((r: any) => `${r.quantita}× ${r.descrizione}`).join(', ')}
               {' · '}{vendite[0].metodo}
-              {' · '}{vendite[0].stornata ? 'stornata' : vendite[0].rifFiscale?.numero ? `RT ${vendite[0].rifFiscale.numero}` : 'RT da annotare'}
+              {' · '}{vendite[0].stornata ? 'stornata' : vendite[0].rifFiscale?.numero ? `RT ${vendite[0].rifFiscale.numero}`
+                : (() => { const j = jobDi(vendite[0]);
+                    return !j ? 'RT da annotare'
+                      : j.stato === 'annullato' ? 'RT tolto dalla coda — da battere a mano'
+                      : j.stato === 'errore' ? '⚠ RT in errore — vedi storico'
+                      : '⏳ scontrino in coda alla RT'; })()}
             </div>
           </div>
           <b style={{ fontSize: '1.3rem' }}>{euro(vendite[0].totaleCent)}</b>
         </div>
       )}
 
-      {showUtile && utile && (
+      {showUtile && (
         <div className="mPanel">
-          <h3>Utile articoli (vendite + ordini sito)</h3>
-          <p className="muted small">Margine = prezzo vendita − prezzo acquisto, calcolato sulle quantità vendute. Servizi esclusi (nessun costo registrato).</p>
-          <table className="tbl">
-            <thead><tr><th>Articolo</th><th className="r">Qtà venduta</th><th className="r">Ricavo</th><th className="r">Utile</th></tr></thead>
-            <tbody>
-              {utile.articoli.map((a: any) => (
-                <tr key={a.descrizione}>
-                  <td>{a.descrizione}</td><td className="r">{a.quantita}</td>
-                  <td className="r">{euro(a.ricavoCent)}</td><td className="r"><b>{euro(a.utileCent)}</b></td>
-                </tr>
-              ))}
-              <tr><td><b>Totale</b></td><td className="r">{utile.articoli.reduce((s: number, a: any) => s + a.quantita, 0)}</td>
-                <td className="r"><b>{euro(utile.ricavoCent)}</b></td><td className="r"><b>{euro(utile.utileCent)}</b></td></tr>
-            </tbody>
-          </table>
+          <h3>Utile sugli articoli venduti (vendite + ordini sito)</h3>
+          <div className="pos-tabs" style={{ marginBottom: 10 }}>
+            {([['oggi', '📅 Oggi'], ['settimana', '🗓 Questa settimana'], ['mese', '📆 Questo mese'], ['storico', '📚 Tutto lo storico'], ['custom', '🔎 Periodo a scelta']]).map(([k, l]) => (
+              <button key={k} className={utilePer === k ? 'on' : ''}
+                onClick={() => { setUtilePer(k); caricaUtileRep(k); }}>{l}</button>
+            ))}
+            {utilePer === 'custom' && (
+              <>
+                <input type="date" value={utileDa} onChange={e => setUtileDa(e.target.value)} />
+                <input type="date" value={utileA} onChange={e => setUtileA(e.target.value)} />
+                <button className="btn sm" onClick={() => caricaUtileRep('custom')}>Applica</button>
+              </>
+            )}
+          </div>
+          <p className="muted small">Margine = prezzo vendita − prezzo acquisto, sulle quantità vendute. Servizi esclusi (nessun costo registrato); resi già tolti.</p>
+          {!utileRep && <p className="muted">Caricamento…</p>}
+          {utileRep && (
+            <>
+              <div className="row mb wrap" style={{ gap: 8 }}>
+                <span className="tag">Pezzi venduti: <b>{utileRep.articoli.reduce((s: number, a: any) => s + a.quantita, 0)}</b></span>
+                <span className="tag">Ricavo: <b>{euro(utileRep.ricavoCent)}</b></span>
+                <span className="tag" style={{ background: 'rgba(90,130,60,.15)', borderColor: 'rgba(90,130,60,.4)' }}>Utile: <b>{euro(utileRep.utileCent)}</b></span>
+                <span className="tag">Margine: <b>{utileRep.ricavoCent ? Math.round(utileRep.utileCent / utileRep.ricavoCent * 100) : 0}%</b></span>
+              </div>
+              {utileRep.articoli.length === 0 && <p className="muted">Nessun articolo venduto in questo periodo.</p>}
+              {utileRep.articoli.length > 0 && (
+                <table className="tbl">
+                  <thead><tr><th>Articolo</th><th className="r">Qtà venduta</th><th className="r">Ricavo</th><th className="r">Utile</th><th className="r">Utile/pezzo</th></tr></thead>
+                  <tbody>
+                    {utileRep.articoli.map((a: any) => (
+                      <tr key={a.descrizione}>
+                        <td>{a.descrizione}</td><td className="r">{a.quantita}</td>
+                        <td className="r">{euro(a.ricavoCent)}</td><td className="r"><b>{euro(a.utileCent)}</b></td>
+                        <td className="r muted small">{a.quantita ? euro(Math.round(a.utileCent / a.quantita)) : '—'}</td>
+                      </tr>
+                    ))}
+                    <tr><td><b>Totale</b></td><td className="r">{utileRep.articoli.reduce((s: number, a: any) => s + a.quantita, 0)}</td>
+                      <td className="r"><b>{euro(utileRep.ricavoCent)}</b></td><td className="r"><b>{euro(utileRep.utileCent)}</b></td><td /></tr>
+                  </tbody>
+                </table>
+              )}
+            </>
+          )}
         </div>
       )}
 
@@ -271,15 +609,28 @@ export default function Vendite() {
                 {gruppiConServizi.map(g => (
                   <button key={g.key} className={posGruppo === g.key ? 'on' : ''} onClick={() => setPosGruppo(g.key)}>{g.label}</button>
                 ))}
+                <button className={editVoci ? 'on' : ''} style={{ flex: '0 0 auto' }} title="Modifica/aggiungi voci (passkey)"
+                  onClick={() => setEditVoci(v => !v)}>✏️</button>
               </div>
               <div className="pos-scroll"><div className="pos-grid">
                 {serviziGruppo.map((s: any) => (
-                  <button key={s._id} className="pos-tile" onClick={() => apriSel('servizio', s)}>
+                  <button key={s._id} className="pos-tile" onClick={() => editVoci ? apriServForm(s) : apriSel('servizio', s)}
+                    style={editVoci ? { borderColor: '#a02868', borderStyle: 'dashed' } : undefined}>
                     <b>{s.nome}</b>
                     <span>{s.prezzo > 0 ? `${s.prezzoDa ? 'da ' : ''}€ ${Number(s.prezzo).toFixed(2)}` : 'su consulenza'}</span>
+                    {editVoci && <small style={{ color: '#a02868', fontSize: 10 }}>✏️ modifica</small>}
                   </button>
                 ))}
+                {editVoci && (
+                  <button className="pos-tile" style={{ borderColor: '#2c5e46', borderStyle: 'dashed', background: '#f2f7ee' }}
+                    onClick={() => apriServForm(null)}>
+                    <b>＋ Nuova voce</b>
+                    <span>servizio</span>
+                  </button>
+                )}
               </div></div>
+              {!padOpen && <button className="btn alt" style={{ marginBottom: 10 }} onClick={() => setPadOpen(true)}>⌨ CASSA LIBERA — tastierino RT</button>}
+              {padOpen && renderPad()}
             </>
           )}
 
@@ -296,26 +647,8 @@ export default function Vendite() {
                   {scanMsg && <span className="muted small">{scanMsg}</span>}
                 </div>
               )}
-              {!padOpen && <button className="btn alt" style={{ marginBottom: 10 }} onClick={() => setPadOpen(true)}>💶 CASSA LIBERA — importo manuale</button>}
-              {padOpen && (
-                <div className="mb" style={{ background: 'rgba(38,56,47,.06)', border: '1px solid #d8d2c4', borderRadius: 14, padding: 14, maxWidth: 340 }}>
-                  <input placeholder="Cosa è? (es. Servizio extra, Acconto…)" value={libDesc}
-                    onChange={e => setLibDesc(e.target.value)} style={{ width: '100%', marginBottom: 10 }} />
-                  <div style={{ fontSize: '1.8rem', fontWeight: 700, textAlign: 'right', background: '#fff', border: '2px solid #d8d2c4', borderRadius: 10, padding: '6px 12px', marginBottom: 10 }}>
-                    € {libPrezzo || '0'}
-                  </div>
-                  <div className="pk-pad">
-                    {'123456789'.split('').map(d => <button key={d} onClick={() => digLib(d)}>{d}</button>)}
-                    <button className="pk-fn" onClick={() => setLibPrezzo(p => p.slice(0, -1))}>⌫</button>
-                    <button onClick={() => digLib('0')}>0</button>
-                    <button onClick={() => digLib('.')}>,</button>
-                  </div>
-                  <div className="row" style={{ gap: 8, marginTop: 8 }}>
-                    <button className="btn" style={{ flex: 1 }} onClick={aggiungiLibera} disabled={!libDesc.trim() || !libPrezzo.trim()}>➕ AGGIUNGI</button>
-                    <button className="linkbtn" onClick={() => setPadOpen(false)}>Chiudi</button>
-                  </div>
-                </div>
-              )}
+              {!padOpen && <button className="btn alt" style={{ marginBottom: 10 }} onClick={() => setPadOpen(true)}>⌨ CASSA LIBERA — tastierino RT</button>}
+              {padOpen && renderPad()}
             </>
           )}
 
@@ -324,6 +657,8 @@ export default function Vendite() {
             <div className="row mb wrap" style={{ gap: 12, alignItems: 'center', background: 'rgba(120,80,200,.10)', border: '1px solid rgba(120,80,200,.35)', borderRadius: 12, padding: '10px 14px' }}>
               <div style={{ flex: 2, minWidth: 180 }}>
                 <b style={{ fontSize: '1.1rem' }}>{sel.item.nome}</b>
+                {sel.tipo === 'prodotto' && <button className="linkbtn" onClick={() => apriProdForm(sel.item)} title="Modifica articolo (passkey)">✏️</button>}
+                {sel.tipo === 'servizio' && <button className="linkbtn" onClick={() => apriServForm(sel.item)} title="Modifica voce (passkey)">✏️</button>}
                 <div className="muted small">
                   {selListino > 0 ? `listino ${sel.item.prezzoDa ? 'da ' : ''}${euro(selListino)}` : 'prezzo da definire'}
                   {sel.tipo === 'prodotto' && ` · disp. ${sel.item.giacenza}`}
@@ -343,8 +678,17 @@ export default function Vendite() {
                   onChange={e => setSelPerc(Math.min(90, Math.max(0, Number(e.target.value) || 0)))}
                   style={{ width: 64, textAlign: 'right' }} /> <b>%</b>
               </span>
-              <button className="btn paga" style={{ fontSize: '1.1rem', padding: '10px 22px' }} onClick={confermaSel} disabled={selBase <= 0}>
-                ➕ AGGIUNGI · {selOn && selPerc > 0 ? <><s style={{ opacity: .7 }}>{euro(selBase)}</s> {euro(selPrezzo)}</> : euro(selPrezzo)}
+              <span className="row" style={{ gap: 4 }} title="Prezzo adattato a mano: se lo scrivi, vince su listino e sconto">
+                <b>€</b>
+                <input placeholder={euro(selPrezzo).replace('€ ', '')} inputMode="decimal" value={selMan}
+                  onChange={e => setSelMan(e.target.value)}
+                  style={{ width: 88, textAlign: 'right', border: selMan ? '2px solid #6f1146' : undefined, fontWeight: selMan ? 700 : 400 }} />
+                {selMan && <button className="linkbtn" onClick={() => setSelMan('')} title="Torna al prezzo calcolato">✕</button>}
+              </span>
+              <button className="btn paga" style={{ fontSize: '1.1rem', padding: '10px 22px' }} onClick={confermaSel} disabled={selBase <= 0 && selManCent <= 0}>
+                ➕ AGGIUNGI · {selManCent > 0
+                  ? <><s style={{ opacity: .7 }}>{euro(selPrezzo)}</s> {euro(selFinale)}</>
+                  : selOn && selPerc > 0 ? <><s style={{ opacity: .7 }}>{euro(selBase)}</s> {euro(selPrezzo)}</> : euro(selPrezzo)}
               </button>
               <button className="linkbtn" style={{ fontSize: '1.2rem' }} onClick={() => setSel(null)} title="Annulla">✕</button>
             </div>
@@ -354,12 +698,22 @@ export default function Vendite() {
               <table className="tbl mt">
                 <thead><tr><th>Voce</th><th>Reparto</th><th className="r">Qtà</th><th className="r">Sc. %</th><th className="r">Prezzo</th><th className="r">Totale</th><th /></tr></thead>
                 <tbody>{righe.map((r, i) => (
-                  <tr key={i}><td>{r.descrizione}</td><td>{r.reparto}</td>
+                  <tr key={i}><td>{r.descrizione}{r.prodottoParrucchiere ? ' 📦' : ''}
+                    {(r.operatore || r.clienteNome) && <small className="muted" style={{ display: 'block' }}>{[r.operatore && `op. ${r.operatore}`, r.clienteNome].filter(Boolean).join(' · ')}</small>}</td>
+                    <td>{r.reparto}</td>
                     <td className="r"><input type="number" min={1} style={{ width: 60, textAlign: 'right' }} value={r.quantita}
                       onChange={e => { const q = Math.max(1, Number(e.target.value)); setRighe(righe.map((x, j) => j === i ? { ...x, quantita: q } : x)); }} /></td>
                     <td className="r"><input type="number" min={0} max={90} style={{ width: 56, textAlign: 'right' }} value={r.scontoPerc || ''} placeholder="0"
                       onChange={e => setSconto(i, Number(e.target.value) || 0)} /></td>
-                    <td className="r">{r.scontoPerc > 0 ? <><s className="muted">{euro(r.prezzoListino)}</s> {euro(r.prezzoCent)}</> : euro(r.prezzoCent)}</td>
+                    <td className="r" title="Modificabile: scrivi il prezzo e clicca fuori per adattarlo">
+                      {r.scontoPerc > 0 && <s className="muted" style={{ marginRight: 4 }}>{euro(r.prezzoListino)}</s>}
+                      <input key={r.prezzoCent} defaultValue={(r.prezzoCent / 100).toFixed(2)} inputMode="decimal"
+                        style={{ width: 74, textAlign: 'right' }}
+                        onBlur={e => {
+                          const v = Math.round(parseFloat(e.target.value.replace(',', '.')) * 100);
+                          if (v > 0 && v !== r.prezzoCent) setRighe(righe.map((x, j) => j === i ? { ...x, prezzoCent: v, scontoPerc: 0 } : x));
+                        }} />
+                    </td>
                     <td className="r">{euro(r.prezzoCent * r.quantita)}</td>
                     <td><button className="linkbtn" onClick={() => setRighe(righe.filter((_, j) => j !== i))}>✕</button></td>
                   </tr>
@@ -382,7 +736,7 @@ export default function Vendite() {
                         <span className="tag">🎟 −{euro(buonoCopre)} da buono</span>
                         <b style={{ fontSize: 20 }}>{daIncassare > 0 ? `Da incassare ${euro(daIncassare)}` : 'Coperto dal buono ✓'}</b></>
                     : <b style={{ fontSize: 20 }}>Totale {euro(totale)}</b>}
-                  <button className="btn paga" onClick={conferma}>💶 PAGA · Incassa e registra</button></div>
+                  <button className="btn paga" onClick={() => conferma()}>💶 PAGA · Incassa e registra</button></div>
               </div>
             </>
           )}
@@ -398,15 +752,32 @@ export default function Vendite() {
               <td>{new Date(v.createdAt).toLocaleDateString('it-IT')} {new Date(v.createdAt).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })}</td>
               <td>{v.righe.map((r: any, i: number) => (
                 <span key={i} style={r.stornata ? { textDecoration: 'line-through', opacity: .55 } : undefined}>
-                  {r.quantita}× {r.descrizione}{r.stornata ? ' (resi)' : ''}</span>
+                  {r.quantita}× {r.descrizione}{r.stornata ? ' (resi)' : ''}{r.prodottoParrucchiere ? ' 📦' : ''}
+                  {(r.operatore || r.clienteNome) && <small className="muted"> ({[r.operatore && `op. ${r.operatore}`, r.clienteNome].filter(Boolean).join(' · ')})</small>}</span>
               )).reduce((p: any[], c: any, i: number) => i ? [...p, ', ', c] : [c], [])}</td>
               <td>{v.metodo}{v.buonoUsato?.importoCent ? ` + buono` : ''}</td>
               <td>{v.stornata ? <span className="tag off">stornata</span>
                 : v.rifFiscale?.numero ? <span className="tag">RT {v.rifFiscale.numero}</span>
-                : <button className="linkbtn" onClick={() => rifFiscale(v)}>annota RT</button>}</td>
+                : (() => {
+                  const j = jobDi(v);
+                  if (!j) return <button className="linkbtn" onClick={() => rifFiscale(v)}>annota RT</button>;
+                  if (j.stato === 'annullato') return <>
+                    <span className="tag off">RT tolto</span>{' '}
+                    <button className="linkbtn" onClick={() => rifFiscale(v)}>annota RT</button>{' '}
+                    <button className="linkbtn" onClick={() => stampaOra(j)} title="Rimetti in coda alla stampante">↺</button>
+                  </>;
+                  return <>
+                    <span className="tag" style={{ background: '#fdf3d7', color: '#8a6d1a' }}>
+                      {j.stato === 'errore' ? '⚠ errore RT' : j.stato === 'inviato' ? '🖨 in stampa…' : '⏳ in coda RT'}</span>{' '}
+                    <button className="linkbtn" onClick={() => stampaOra(j)}>{j.stato === 'errore' ? '🖨 riprova' : '🖨 stampa ora'}</button>
+                    <button className="linkbtn neg" onClick={() => togliCoda(j)} title="Togli dalla coda — battilo sul tastierino della RT">✕ togli</button>
+                    {j.stato === 'errore' && j.errore && <div className="muted" style={{ fontSize: 10, maxWidth: 220 }}>{j.errore.slice(0, 80)}</div>}
+                  </>;
+                })()}</td>
               <td className="r">{euro(v.totaleCent)}</td>
               {elev && <td className="r">{v.utileCent ? euro(v.utileCent) : '—'}</td>}
               <td className="nowrap">{!v.stornata && <>
+                <button className="linkbtn" onClick={() => stampaCortesia(v)} title="Scontrino di cortesia NON fiscale col codice LHX per il cambio">🎁 cortesia</button>
                 <button className="linkbtn" onClick={() => chiedi(() => setResoV(v))}>{elev ? '⇄ reso/cambio' : '🔒 reso/cambio'}</button>
                 <button className="linkbtn neg" onClick={() => chiedi(() => storna(v))}>{elev ? '✕ storno totale' : '🔒 storno totale'}</button>
               </>}</td>
@@ -417,57 +788,106 @@ export default function Vendite() {
       </table>}
 
       {resoV && (
-        <div className="mPanel">
+        <div className="notif-overlay" onClick={chiudiReso}>
+        <div className="mPanel bmodal-box" onClick={e => e.stopPropagation()}>
           <div className="row between">
-            <h3>↩ Reso / cambio — vendita n. {resoV.numero}</h3>
-            <button className="btn alt sm" onClick={() => { setResoV(null); setResoQ({}); }}>✕ Chiudi</button>
+            <h3>⇄ Reso / cambio — vendita n. {resoV.numero}</h3>
+            <button className="btn alt sm" onClick={chiudiReso}>✕ Chiudi</button>
           </div>
-          <p className="muted small">Scegli quale articolo torna indietro: <b>rientra in giacenza</b> e in cassa esce solo l'importo di quella riga. Le altre righe dello scontrino restano valide.</p>
-          <table className="tbl">
-            <thead><tr><th>Articolo</th><th className="r">Qtà venduta</th><th className="r">Prezzo</th><th className="r">Da rendere</th><th className="r" colSpan={2}>Il cliente sceglie…</th></tr></thead>
-            <tbody>{resoV.righe.map((r: any, i: number) => (
-              <tr key={i} style={r.stornata ? { opacity: .5 } : undefined}>
-                <td>{r.descrizione} {r.tipo !== 'prodotto' && <small className="muted">({r.tipo} — niente magazzino)</small>}</td>
-                <td className="r">{r.quantita}</td>
-                <td className="r">{euro(r.prezzoCent * r.quantita)}</td>
-                <td className="r">{!r.stornata && (r.quantita > 1
-                  ? <input type="number" min={1} max={r.quantita} style={{ width: 60, textAlign: 'right' }}
-                      value={resoQ[i] ?? r.quantita} onChange={e => setResoQ({ ...resoQ, [i]: Number(e.target.value) })} />
-                  : r.quantita)}</td>
-                {r.stornata
-                  ? <td colSpan={2}><span className="tag off">già resa</span></td>
-                  : <>
-                    <td><button className="btn alt sm" onClick={() => stornaRiga(resoV, i, r, 'cassa')}>💶 Rimborso</button></td>
-                    <td><button className="btn sm" onClick={() => stornaRiga(resoV, i, r, 'buono')}>🎟 Buono negozio</button></td>
-                  </>}
-              </tr>
-            ))}</tbody>
-          </table>
-          <p className="muted small">
-            <b>💶 Rimborso</b> = escono i soldi dalla cassa · <b>🎟 Buono</b> = il cliente tiene un credito con codice da spendere in negozio (anche in un secondo momento o su un articolo diverso).
-          </p>
-          <div className="row between mt">
-            <span className="muted small">Per annullare TUTTO lo scontrino usa "storno totale".</span>
-            <button className="btn danger sm" onClick={() => { setResoV(null); storna(resoV); }}>Storna tutta la vendita</button>
-          </div>
+
+          {!cambio ? (<>
+            <p className="muted small">Scegli quale articolo torna indietro: <b>rientra in giacenza</b> subito, poi decidi come rimborsare il cliente. Le altre righe dello scontrino restano valide.</p>
+            <table className="tbl">
+              <thead><tr><th>Articolo</th><th className="r">Qtà venduta</th><th className="r">Prezzo</th><th className="r">Da rendere</th><th className="r" colSpan={3}>Il cliente sceglie…</th></tr></thead>
+              <tbody>{resoV.righe.map((r: any, i: number) => (
+                <tr key={i} style={r.stornata ? { opacity: .5 } : undefined}>
+                  <td>{r.descrizione} {r.tipo !== 'prodotto' && <small className="muted">({r.tipo} — niente magazzino)</small>}</td>
+                  <td className="r">{r.quantita}</td>
+                  <td className="r">{euro(r.prezzoCent * r.quantita)}</td>
+                  <td className="r">{!r.stornata && (r.quantita > 1
+                    ? <input type="number" min={1} max={r.quantita} style={{ width: 60, textAlign: 'right' }}
+                        value={resoQ[i] ?? r.quantita} onChange={e => setResoQ({ ...resoQ, [i]: Number(e.target.value) })} />
+                    : r.quantita)}</td>
+                  {r.stornata
+                    ? <td colSpan={3}><span className="tag off">già resa</span></td>
+                    : <>
+                      <td><button className="btn alt sm" onClick={() => stornaRiga(resoV, i, r, 'cassa')}>💶 Rimborso</button></td>
+                      <td><button className="btn sm" onClick={() => stornaRiga(resoV, i, r, 'buono')}>🎟 Buono</button></td>
+                      <td><button className="btn sm" style={{ background: '#4a3d7a' }} onClick={() => stornaRiga(resoV, i, r, 'cambio')}>⇄ Cambio</button></td>
+                    </>}
+                </tr>
+              ))}</tbody>
+            </table>
+            <p className="muted small">
+              <b>💶 Rimborso</b> = escono i soldi dalla cassa · <b>🎟 Buono</b> = credito con codice scansionabile da spendere in negozio · <b>⇄ Cambio</b> = spara l'articolo nuovo, il gestionale chiude la differenza.
+            </p>
+            <div className="row between mt">
+              <span className="muted small">Per annullare TUTTO lo scontrino usa "storno totale".</span>
+              <button className="btn danger sm" onClick={() => { chiudiReso(); storna(resoV); }}>Storna tutta la vendita</button>
+            </div>
+          </>) : (<>
+            {/* STEP 2 — CAMBIO: articolo reso rientrato, spara il nuovo */}
+            <div style={{ background: 'linear-gradient(135deg,#6f1146,#a02868)', borderRadius: 12, padding: '12px 18px', color: '#fdf6e7', display: 'flex', gap: 14, alignItems: 'center', flexWrap: 'wrap' }}>
+              <div><div style={{ fontSize: 10, letterSpacing: 2, color: '#f0c75e' }}>CREDITO DAL RESO</div>
+                <b style={{ fontSize: 22 }}>{euro(cambio.buono.residuoCent)}</b></div>
+              <div style={{ fontSize: 12, opacity: .85 }}>codice {cambio.buono.codice}<br />{cambio.buono.origine?.descrizione}</div>
+            </div>
+            <p className="muted small mt">🔫 <b>Spara il nuovo articolo</b> (o digita il codice + Invio). Puoi aggiungere anche più articoli in cambio.</p>
+            <div className="row mb wrap" style={{ gap: 10 }}>
+              <input autoFocus placeholder="Codice articolo…" value={cambio.scan}
+                onChange={e => setCambio({ ...cambio, scan: e.target.value })}
+                onKeyDown={e => e.key === 'Enter' && cambioScan()}
+                style={{ flex: 1, minWidth: 240, fontSize: '1.2rem', padding: '12px 14px', borderRadius: 10 }} />
+              <button className="btn" onClick={cambioScan}>Aggiungi</button>
+            </div>
+            {cambio.scanMsg && <p className="muted small">{cambio.scanMsg}</p>}
+            {cambio.righe.length > 0 && (
+              <table className="tbl mb">
+                <thead><tr><th>Nuovo articolo</th><th className="r">Qtà</th><th className="r">Prezzo</th><th className="r">Totale</th><th /></tr></thead>
+                <tbody>{cambio.righe.map((r: any, i: number) => (
+                  <tr key={i}><td>{r.descrizione}</td><td className="r">{r.quantita}</td>
+                    <td className="r">{euro(r.prezzoCent)}</td><td className="r">{euro(r.prezzoCent * r.quantita)}</td>
+                    <td><button className="linkbtn" onClick={() => setCambio({ ...cambio, righe: cambio.righe.filter((_: any, j: number) => j !== i) })}>✕</button></td>
+                  </tr>))}
+                </tbody>
+              </table>
+            )}
+            <div className="row between mt wrap" style={{ gap: 10 }}>
+              <div>
+                <div className="small">Credito reso −{euro(cambio.buono.residuoCent)} · articoli nuovi {euro(cambioTot)}</div>
+                {cambioDiff > 0 && <b style={{ fontSize: 19, color: '#8a5a1a' }}>DA INCASSARE {euro(cambioDiff)}</b>}
+                {cambioDiff < 0 && <b style={{ fontSize: 19, color: '#2c5e46' }}>Resta buono {euro(-cambioDiff)} sullo stesso codice</b>}
+                {cambioDiff === 0 && cambio.righe.length > 0 && <b style={{ fontSize: 19, color: '#2c5e46' }}>Parità — niente da incassare ✓</b>}
+                {cambioDiff < 0 && <div className="muted small">oppure aggiungi un altro articolo in cambio</div>}
+              </div>
+              <div className="row">
+                <select value={cambio.metodo} onChange={e => setCambio({ ...cambio, metodo: e.target.value })}>{METODI.map(m => <option key={m}>{m}</option>)}</select>
+                <button className="btn paga" onClick={confermaCambio} disabled={!cambio.righe.length}>
+                  ✅ Chiudi cambio{cambioDiff > 0 ? ` · incassa ${euro(cambioDiff)}` : ''}</button>
+              </div>
+            </div>
+            <p className="muted small mt">Se chiudi la finestra senza confermare, il buono {cambio.buono.codice} resta comunque valido e spendibile in cassa.</p>
+          </>)}
+        </div>
         </div>
       )}
 
       {buonoEmesso && (
-        <div className="mPanel" style={{ border: '2px solid #d4af37', background: '#fdf9f0' }}>
+        <div className="notif-overlay" onClick={() => setBuonoEmesso(null)}>
+        <div className="mPanel" style={{ border: '2px solid #d4af37', background: '#fdf9f0', width: '100%', maxWidth: 480 }} onClick={e => e.stopPropagation()}>
           <div className="row between">
             <h3 style={{ marginTop: 0 }}>🎟 Buono negozio emesso</h3>
             <button className="btn alt sm" onClick={() => setBuonoEmesso(null)}>✕ Chiudi</button>
           </div>
-          <div style={{ background: 'linear-gradient(135deg,#6f1146,#a02868)', borderRadius: 12, padding: '16px 22px', textAlign: 'center', color: '#fdf6e7', maxWidth: 360 }}>
+          <div style={{ background: 'linear-gradient(135deg,#6f1146,#a02868)', borderRadius: 12, padding: '16px 22px', textAlign: 'center', color: '#fdf6e7' }}>
             <div style={{ fontSize: 11, letterSpacing: 2, color: '#f0c75e' }}>BUONO SPESA · {euro(buonoEmesso.residuoCent)}</div>
             <div style={{ fontSize: 24, fontWeight: 'bold', letterSpacing: 1, margin: '6px 0' }}>{buonoEmesso.codice}</div>
             <div style={{ fontSize: 12, opacity: .85 }}>{buonoEmesso.origine?.descrizione}</div>
           </div>
-          <p className="small">Il cliente lo spende in cassa: al PAGA scrivete il codice nel campo "🎟 Buono" — copre fino a {euro(buonoEmesso.residuoCent)}, la differenza si incassa normalmente.</p>
+          <p className="small">Si spende in cassa: scrivi il codice nel campo "🎟 Buono" oppure <b>sparalo con la pistola</b> nella scansione articolo — il gestionale riconosce l'importo da solo.</p>
           <div className="row" style={{ gap: 8 }}>
             <button className="btn alt sm" onClick={() => { navigator.clipboard?.writeText(buonoEmesso.codice); alert('Codice copiato'); }}>📋 Copia codice</button>
-            <input type="email" placeholder="✉️ email cliente (se non puoi stampare)" style={{ minWidth: 250 }} value={buonoMail} onChange={e => setBuonoMail(e.target.value)} />
+            <input type="email" placeholder="✉️ email cliente (se non puoi stampare)" style={{ minWidth: 210 }} value={buonoMail} onChange={e => setBuonoMail(e.target.value)} />
             <button className="btn sm" disabled={!buonoMail.includes('@') || buonoMailInvio}
               onClick={async () => {
                 setBuonoMailInvio(true); setErr('');
@@ -479,6 +899,58 @@ export default function Vendite() {
                 setBuonoMailInvio(false);
               }}>{buonoMailInvio ? 'Invio…' : '✉️ Invia buono'}</button>
           </div>
+        </div>
+        </div>
+      )}
+
+      {servForm && (
+        <div className="notif-overlay" onClick={() => setServForm(null)}>
+        <div className="mPanel" style={{ width: '100%', maxWidth: 460 }} onClick={e => e.stopPropagation()}>
+          <div className="row between">
+            <h3>{servForm.id ? `Modifica — ${servForm.nome}` : 'Nuova voce servizio'}</h3>
+            <button className="btn alt sm" onClick={() => setServForm(null)}>✕</button>
+          </div>
+          <p className="muted small">Le modifiche valgono subito per cassa, listino e prenotazioni sul sito.</p>
+          <div className="formgrid">
+            <div className="field wide"><span>Nome</span><input value={servForm.nome} onChange={e => setServForm({ ...servForm, nome: e.target.value })} autoFocus /></div>
+            <div className="field"><span>Categoria</span>
+              <input list="catserv" value={servForm.categoria} onChange={e => setServForm({ ...servForm, categoria: e.target.value })} />
+              <datalist id="catserv">{categorieServizi.map(c => <option key={c} value={c} />)}</datalist>
+            </div>
+            <div className="field"><span>Reparto</span>
+              <select value={servForm.reparto} onChange={e => setServForm({ ...servForm, reparto: e.target.value })}>
+                {['parrucchiere', 'estetica', 'unghie', 'abbigliamento', 'altro'].map(r => <option key={r}>{r}</option>)}
+              </select>
+            </div>
+            <div className="field"><span>Prezzo €</span><input inputMode="decimal" value={servForm.prezzo} onChange={e => setServForm({ ...servForm, prezzo: e.target.value })} /></div>
+            <div className="field"><span>Durata (minuti)</span><input type="number" min={5} step={5} value={servForm.durataMinuti} onChange={e => setServForm({ ...servForm, durataMinuti: e.target.value })} /></div>
+            <div className="field wide"><label className="checkrow"><input type="checkbox" checked={servForm.prezzoDa} onChange={e => setServForm({ ...servForm, prezzoDa: e.target.checked })} /> Prezzo "da" (indicativo, si valuta in salone)</label></div>
+          </div>
+          <div className="row mt" style={{ gap: 8 }}>
+            <button className="btn" style={{ flex: 1 }} disabled={!servForm.nome.trim()} onClick={salvaServizio}>💾 Salva</button>
+            <button className="linkbtn" onClick={() => setServForm(null)}>Annulla</button>
+          </div>
+        </div>
+        </div>
+      )}
+
+      {prodForm && (
+        <div className="notif-overlay" onClick={() => setProdForm(null)}>
+        <div className="mPanel" style={{ width: '100%', maxWidth: 380 }} onClick={e => e.stopPropagation()}>
+          <div className="row between">
+            <h3>Modifica articolo</h3>
+            <button className="btn alt sm" onClick={() => setProdForm(null)}>✕</button>
+          </div>
+          <div className="formgrid">
+            <div className="field wide"><span>Nome</span><input value={prodForm.nome} onChange={e => setProdForm({ ...prodForm, nome: e.target.value })} autoFocus /></div>
+            <div className="field"><span>Prezzo vendita €</span><input inputMode="decimal" value={prodForm.prezzo} onChange={e => setProdForm({ ...prodForm, prezzo: e.target.value })} /></div>
+            <div className="field"><span>Costo acquisto €</span><input inputMode="decimal" value={prodForm.prezzoAcquisto} onChange={e => setProdForm({ ...prodForm, prezzoAcquisto: e.target.value })} /></div>
+          </div>
+          <div className="row mt" style={{ gap: 8 }}>
+            <button className="btn" style={{ flex: 1 }} disabled={!prodForm.nome.trim()} onClick={salvaProdotto}>💾 Salva</button>
+            <button className="linkbtn" onClick={() => setProdForm(null)}>Annulla</button>
+          </div>
+        </div>
         </div>
       )}
     </div>
