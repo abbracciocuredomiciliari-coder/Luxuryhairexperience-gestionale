@@ -8,7 +8,7 @@ const euro = (c: number) => `€ ${(c / 100).toFixed(2)}`;
 const METODI = ['contanti', 'pos', 'mypos', 'bonifico'];
 
 export default function Vendite() {
-  const { elev, chiedi } = usePasskey();
+  const { elev, chiedi, conferma: confermaPin } = usePasskey();
   const [vendite, setVendite] = useState<any[]>([]);
   const [prodotti, setProdotti] = useState<any[]>([]);
   const [servizi, setServizi] = useState<any[]>([]);
@@ -50,6 +50,11 @@ export default function Vendite() {
   const [libOp, setLibOp] = useState('');              // operatore che ha eseguito
   const [libProd, setLibProd] = useState(false);       // è un prodotto, non un servizio
   const [operatori, setOperatori] = useState<any[]>([]);
+  const [vendOp, setVendOp] = useState('');            // operatore OBBLIGATORIO in vendita parrucchiere
+  // Lucchetto "da battere": sblocco invisibile — digiti la passkey (non si vede) + Invio
+  const [lockMsg, setLockMsg] = useState('');
+  const [stealthPin, setStealthPin] = useState('');
+  const stealthRef = useRef<HTMLInputElement>(null);
   const [posTab, setPosTab] = useState<'servizi' | 'prodotti'>('servizi'); // cassa touchscreen
   const [scGlobale, setScGlobale] = useState(false);   // sconto su tutto lo scontrino (opzionale)
   const [scPerc, setScPerc] = useState(10);            // default 10% quando lo attivi
@@ -267,8 +272,12 @@ export default function Vendite() {
 
   const conferma = async (metOverride?: string) => {
     setErr('');
+    // Parrucchiere: l'operatore è OBBLIGATORIO (serve per il report per-operatore)
+    if (posTab === 'servizi' && !vendOp)
+      return setErr('👩‍💼 Scegli chi ha eseguito la prestazione — l\'operatore è obbligatorio in parrucchiere');
+    const righeFin = righe.map(r => ({ ...r, operatore: r.operatore || vendOp }));
     try {
-      const { data: v } = await api.post('/sales', { righe, metodo: metOverride || metodo, note: nota, codiceBuono: buonoInfo ? buonoCod.trim() : undefined });
+      const { data: v } = await api.post('/sales', { righe: righeFin, metodo: metOverride || metodo, note: nota, codiceBuono: buonoInfo ? buonoCod.trim() : undefined });
       const residuoMsg = v?.buonoResiduoCent > 0 ? ` · sul buono restano ${euro(v.buonoResiduoCent)}` : '';
       if (scontrino && v?._id) {
         try {
@@ -276,7 +285,7 @@ export default function Vendite() {
           setMsg(`Vendita n. ${v.numero} — scontrino fiscale in coda alla RT 🧾${residuoMsg}`);
         } catch { setMsg(`Vendita n. ${v.numero} registrata — scontrino NON accodato: verifica il ponte stampante${residuoMsg}`); }
       } else setMsg(`Vendita n. ${v.numero} registrata${residuoMsg}`);
-      setRighe([]); setNota(''); setBuonoCod(''); setBuonoInfo(null); setForm(false); carica();
+      setRighe([]); setNota(''); setBuonoCod(''); setBuonoInfo(null); setVendOp(''); setForm(false); carica();
     } catch (e: any) { setErr(e?.response?.data?.message || 'Errore vendita'); }
   };
 
@@ -809,6 +818,14 @@ export default function Vendite() {
               </table>
               <div className="row between mt wrap">
                 <div className="row">
+                  {posTab === 'servizi' && (
+                    <select value={vendOp} onChange={e => setVendOp(e.target.value)}
+                      style={!vendOp ? { borderColor: '#c0392b', outline: '2px solid #c0392b66' } : undefined}
+                      title="Obbligatorio: chi ha eseguito la prestazione (va nel report operatori)">
+                      <option value="">👩‍💼 Operatore *</option>
+                      {operatori.map((o: any) => <option key={o._id} value={o.nome}>{o.nome}</option>)}
+                    </select>
+                  )}
                   <select value={metodo} onChange={e => setMetodo(e.target.value)}>{METODI.map(m => <option key={m}>{m}</option>)}</select>
                   <input placeholder="🎟 Codice buono (LUX-…)" style={{ width: 190 }} value={buonoCod}
                     onChange={e => { setBuonoCod(e.target.value.toUpperCase()); setBuonoInfo(null); }}
@@ -839,7 +856,25 @@ export default function Vendite() {
         ))}
         {elev
           ? <button className={`pbtn ${fFisc === 'pendenti' ? 'blue' : 'grey'}`} onClick={() => setFFisc('pendenti')}>⏳ da battere{nPendenti ? ` (${nPendenti})` : ''}</button>
-          : <button className="pbtn grey" onClick={() => chiedi(() => setFFisc('pendenti'))} title="Protetto da passkey">🔒 da battere{nPendenti ? ` (${nPendenti})` : ''}</button>}
+          : <>
+              <button className="pbtn grey" title="Protetto" onClick={() => {
+                setLockMsg('Funzione non disponibile'); setStealthPin('');
+                setTimeout(() => stealthRef.current?.focus(), 60);
+              }}>🔒{lockMsg && nPendenti ? ` (${nPendenti})` : ''}</button>
+              {lockMsg && <>
+                <span className="muted small">{lockMsg}</span>
+                {/* PIN invisibile: digiti la passkey (non si vede) + Invio → si apre */}
+                <input ref={stealthRef} type="password" autoComplete="off" value={stealthPin}
+                  onChange={e => setStealthPin(e.target.value)}
+                  onKeyDown={async e => {
+                    if (e.key !== 'Enter' || !stealthPin) return;
+                    const pin = stealthPin; setStealthPin('');
+                    if (await confermaPin(pin)) { setLockMsg(''); setFFisc('pendenti'); }
+                  }}
+                  onBlur={() => { setLockMsg(''); setStealthPin(''); }}
+                  style={{ width: 1, height: 1, opacity: 0.02, border: 'none', padding: 0, position: 'absolute' }} />
+              </>}
+            </>}
       </div>
       <table className="tbl">
         <thead><tr><th>N.</th><th>Data</th><th>Voci</th><th>Metodo</th><th>Rif. fiscale</th><th className="r">Totale</th>{elev && <th className="r">Utile</th>}<th /></tr></thead>
