@@ -21,6 +21,16 @@ function Write-Log([string]$msg, [string]$color = 'Gray') {
   Write-Host "$(Get-Date -Format 'HH:mm:ss')  $msg" -ForegroundColor $color
 }
 
+# Autorizzazione via popup Windows (sempre in primo piano, Sì/No) con fallback console.
+try { Add-Type -AssemblyName PresentationFramework } catch {}
+function Conferma-Stampa([string]$titolo, [string]$testo) {
+  try {
+    return ([System.Windows.MessageBox]::Show($testo, $titolo, 'YesNo', 'Question') -eq 'Yes')
+  } catch {
+    return ((Read-Host "$testo (s = SI, qualunque altro tasto = NO)") -match '^\s*[sS]')
+  }
+}
+
 # POST XML alla stampante con log dettagliato della fase che fallisce.
 # Restituisce la risposta XML, oppure lancia errore descrittivo.
 function Invoke-Printer([string]$xml, [string]$fase) {
@@ -69,8 +79,7 @@ while ($true) {
       $jobKey = [string]$j._id
       if ($rifiutati.ContainsKey($jobKey)) { Start-Sleep -Seconds 30; continue }  # non riproporre subito un job rifiutato
       Write-Host "`n>>> AUTORIZZAZIONE: $($j.tipo) vendita n.$($j.numeroVendita) — EUR $('{0:F2}' -f ($j.totaleCent/100))" -ForegroundColor Cyan
-      $cons = Read-Host '    Eseguire la stampa? (s = SI, qualunque altro tasto = NO)'
-      if ($cons -notmatch '^\s*[sS]') {
+      if (-not (Conferma-Stampa 'Autorizzazione stampa RT' "Stampare questo documento?`n`nTipo: $($j.tipo)`nVendita n.$($j.numeroVendita)`nImporto: EUR $('{0:F2}' -f ($j.totaleCent/100))")) {
         $rifiutati[$jobKey] = $true
         Write-Log "Job $($j.tipo) vendita n.$($j.numeroVendita) NON autorizzato — resta in coda (toglilo dal gestionale o riavvia il ponte per riproporlo)" 'Yellow'
         continue
