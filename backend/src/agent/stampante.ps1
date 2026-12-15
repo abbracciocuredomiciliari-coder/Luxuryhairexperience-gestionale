@@ -1,4 +1,4 @@
-# Ponte stampante fiscale — Luxury Hair Experience
+﻿# Ponte stampante fiscale — Luxury Hair Experience
 # Preleva gli scontrini dalla coda del gestionale e li manda alla Epson FP-81 II RT via rete.
 # Uso: doppio click su AVVIA-STAMPANTE.bat — lasciarlo aperto durante il lavoro.
 
@@ -60,11 +60,21 @@ if ($args -contains '-Test') {
 Write-Host "Ponte stampante attivo -> $PRINT_URL"
 Write-Host "Lascia questa finestra aperta mentre lavori. Ctrl+C per chiudere."
 
+$rifiutati = @{}
 while ($true) {
   try {
     $r = Invoke-RestMethod -Uri "$SERVER/api/printer/next" -Headers $headers -TimeoutSec 15
     if ($r.job) {
       $j = $r.job
+      $jobKey = [string]$j._id
+      if ($rifiutati.ContainsKey($jobKey)) { Start-Sleep -Seconds 30; continue }  # non riproporre subito un job rifiutato
+      Write-Host "`n>>> AUTORIZZAZIONE: $($j.tipo) vendita n.$($j.numeroVendita) — EUR $('{0:F2}' -f ($j.totaleCent/100))" -ForegroundColor Cyan
+      $cons = Read-Host '    Eseguire la stampa? (s = SI, qualunque altro tasto = NO)'
+      if ($cons -notmatch '^\s*[sS]') {
+        $rifiutati[$jobKey] = $true
+        Write-Log "Job $($j.tipo) vendita n.$($j.numeroVendita) NON autorizzato — resta in coda (toglilo dal gestionale o riavvia il ponte per riproporlo)" 'Yellow'
+        continue
+      }
       if ($j.tipo -eq 'cortesia' -or $j.tipo -eq 'buono') {
         # Documento NON fiscale: cortesia = elenco capi + LHX-<n>; buono = righe
         # libere dal server + barcode del codice buono (CODE128).
@@ -129,7 +139,7 @@ while ($true) {
             Invoke-RestMethod -Uri "$SERVER/api/printer/$($j._id)/report" -Method Post -Headers $headers `
               -ContentType 'application/json' -Body (@{ ok = $false; errore = $err } | ConvertTo-Json) | Out-Null
           } catch { Write-Log "Impossibile segnalare l'errore al server: $($_.Exception.Message)" 'Yellow' }
-          Write-Log "Errore rapporto $cmd: $err" 'Red'
+          Write-Log "Errore rapporto ${cmd}: $err" 'Red'
         }
         Start-Sleep -Seconds 4
         continue
@@ -162,16 +172,19 @@ while ($true) {
       Write-Log "Vendita n.$($j.numeroVendita): preparo XML ($($j.righe.Count) righe, EUR $('{0:F2}' -f ($j.totaleCent/100)))"
       $rows = ''
       foreach ($x in $j.righe) {
-        $desc = ([string]$x.descrizione -replace '[<>&"'']', ' ')
+        $desc = (([string]$x.descrizione) -replace '[^\x20-\x7E]', ' ' -replace '[<>&"'']', ' ')
         if ($desc.Length -gt 30) { $desc = $desc.Substring(0, 30) }
+        $qty   = '{0:F3}' -f [double]$x.quantita          # formato Epson: 3 decimali
         $price = '{0:F2}' -f ($x.prezzoCent / 100)
-        $rows += '<printRecItem description="' + $desc + '" quantity="' + $x.quantita + '" unitPrice="' + $price + '" department="1" operator="1"/>'
+        $rows += '<printRecItem operator="1" description="' + $desc + '" quantity="' + $qty + '" unitPrice="' + $price + '" department="1" justification="1"/>'
       }
       $tot = '{0:F2}' -f ($j.totaleCent / 100)
       if ($j.metodo -eq 'contanti') {
-        $pay = '<printRecTotal description="CONTANTI" payment="' + $tot + '" paymentType="0" index="1" operator="1"/>'
+        # Contanti: paymentType=0 con index=0 — index=1 non esiste sulla RT → PARSER_ERROR e scontrino aperto
+        $pay = '<printRecTotal operator="1" description="CONTANTI" payment="' + $tot + '" paymentType="0" index="0" justification="1"/>'
       } else {
-        $pay = '<printRecTotal description="PAG.ELETTRONICO" payment="' + $tot + '" paymentType="0" index="2" operator="1"/>'
+        # Pagamento elettronico: paymentType=2 (carta), index=1
+        $pay = '<printRecTotal operator="1" description="PAG.ELETTRONICO" payment="' + $tot + '" paymentType="2" index="1" justification="1"/>'
       }
       $xml = '<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><printerFiscalReceipt><beginFiscalReceipt operator="1"/>' + $rows + $pay + '<endFiscalReceipt operator="1"/></printerFiscalReceipt></s:Body></s:Envelope>'
       try {
@@ -189,6 +202,10 @@ while ($true) {
             -ContentType 'application/json' -Body (@{ ok = $false; errore = $err } | ConvertTo-Json) | Out-Null
         } catch { Write-Log "Impossibile segnalare l'errore al server: $($_.Exception.Message)" 'Yellow' }
         Write-Log "Errore stampa vendita n.$($j.numeroVendita): $err" 'Red'
+        if ($err -match 'PARSER_ERROR') {
+          Write-Log 'PARSER_ERROR — XML non accettato dalla RT: fermo il ponte per non emettere altri scontrini. Segnalare a chi sviluppa il gestionale.' 'Red'
+          exit 1
+        }
       }
     }
   } catch {
