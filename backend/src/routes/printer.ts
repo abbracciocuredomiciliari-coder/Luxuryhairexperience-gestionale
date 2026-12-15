@@ -4,6 +4,7 @@ import path from 'path';
 import AdmZip from 'adm-zip';
 import Sale from '../models/Sale';
 import PrintJob from '../models/PrintJob';
+import Buono from '../models/Buono';
 import { requireAuth, requireElevated } from '../middleware/auth';
 
 const router = Router();
@@ -49,6 +50,30 @@ router.post('/cortesia', requireAuth, async (req, res) => {
     righe: sale.righe.map((r: any) => ({ descrizione: r.descrizione, quantita: r.quantita, prezzoCent: 0 })),
     totaleCent: 0, metodo: sale.metodo || 'contanti',
   });
+  res.status(201).json(job);
+});
+
+// POST /api/printer/buono — il buono spesa esce dalla RT come documento NON
+// fiscale col barcode del codice: la cliente lo presenta e la pistola lo legge.
+router.post('/buono', requireAuth, async (req, res) => {
+  const b = await Buono.findOne({ codice: String(req.body?.codice || '').toUpperCase().trim() });
+  if (!b) return res.status(404).json({ message: 'Buono non trovato' });
+  const esiste = await PrintJob.findOne({ tipo: 'buono', codice: b.codice, stato: { $in: ['coda', 'inviato'] } });
+  if (esiste) return res.json(esiste);
+  const eur = (c: number) => `EUR ${(c / 100).toFixed(2)}`;
+  const linee = [
+    'BUONO SPESA - documento NON fiscale',
+    'LUXURY HAIR EXPERIENCE',
+    '------------------------------',
+    `Valore: ${eur(b.residuoCent)}${b.residuoCent !== b.importoCent ? ` (di ${eur(b.importoCent)})` : ''}`,
+    b.origine?.descrizione ? `Da: ${b.origine.descrizione}` : '',
+    `Emesso il ${new Date(b.emessoIl).toLocaleDateString('it-IT')}`,
+    b.attivo ? '' : '*** BUONO ESAURITO ***',
+    '------------------------------',
+    `Codice: ${b.codice}`,
+    'Presenta questo buono in cassa',
+  ].filter(Boolean);
+  const job = await PrintJob.create({ tipo: 'buono', numeroVendita: 0, righe: [], totaleCent: 0, metodo: 'contanti', linee, codice: b.codice });
   res.status(201).json(job);
 });
 

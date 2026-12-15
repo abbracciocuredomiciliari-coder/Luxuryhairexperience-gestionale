@@ -65,30 +65,38 @@ while ($true) {
     $r = Invoke-RestMethod -Uri "$SERVER/api/printer/next" -Headers $headers -TimeoutSec 15
     if ($r.job) {
       $j = $r.job
-      if ($j.tipo -eq 'cortesia') {
-        # Scontrino NON fiscale di cortesia: elenco capi + codice LHX-<n> (barcode
-        # CODE128) da sparare con la pistola per aprire il reso/cambio.
-        $code = 'LHX-' + $j.numeroVendita
-        Write-Log "Scontrino di cortesia per vendita n.$($j.numeroVendita) ($code)"
+      if ($j.tipo -eq 'cortesia' -or $j.tipo -eq 'buono') {
+        # Documento NON fiscale: cortesia = elenco capi + LHX-<n>; buono = righe
+        # libere dal server + barcode del codice buono (CODE128).
+        $code = if ($j.codice) { $j.codice } else { 'LHX-' + $j.numeroVendita }
+        Write-Log "Documento non fiscale $($j.tipo) ($code)"
         $rows = ''
-        foreach ($x in $j.righe) {
-          $desc = ([string]$x.descrizione -replace '[<>&"'']', ' ' -replace '[^\x20-\x7E]', '?')
-          if ($desc.Length -gt 34) { $desc = $desc.Substring(0, 34) }
-          $rows += '<printNonFiscalNormal operator="1" data="' + $x.quantita + 'x ' + $desc + '"/>'
+        if ($j.linee -and $j.linee.Count -gt 0) {
+          foreach ($ln in $j.linee) {
+            $t = ([string]$ln -replace '[<>&"'']', ' ' -replace '[^\x20-\x7E]', '?')
+            if ($t.Length -gt 40) { $t = $t.Substring(0, 40) }
+            $rows += '<printNonFiscalNormal operator="1" data="' + $t + '"/>'
+          }
+        } else {
+          $rows = '<printNonFiscalNormal operator="1" data="SCONTRINO DI CORTESIA"/>'
+            + '<printNonFiscalNormal operator="1" data="documento NON fiscale"/>'
+            + '<printNonFiscalNormal operator="1" data="LUXURY HAIR EXPERIENCE"/>'
+            + '<printNonFiscalNormal operator="1" data="------------------------------"/>'
+          foreach ($x in $j.righe) {
+            $desc = ([string]$x.descrizione -replace '[<>&"'']', ' ' -replace '[^\x20-\x7E]', '?')
+            if ($desc.Length -gt 34) { $desc = $desc.Substring(0, 34) }
+            $rows += '<printNonFiscalNormal operator="1" data="' + $x.quantita + 'x ' + $desc + '"/>'
+          }
+          $rows += '<printNonFiscalNormal operator="1" data="------------------------------"/>'
+            + '<printNonFiscalNormal operator="1" data="Per resi e cambi porta questo"/>'
+            + '<printNonFiscalNormal operator="1" data="scontrino - codice ' + $code + '"/>'
         }
         $xml = '<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><printerNonFiscal><beginNonFiscal operator="1"/>'
-          + '<printNonFiscalNormal operator="1" data="SCONTRINO DI CORTESIA"/>'
-          + '<printNonFiscalNormal operator="1" data="documento NON fiscale"/>'
-          + '<printNonFiscalNormal operator="1" data="LUXURY HAIR EXPERIENCE"/>'
-          + '<printNonFiscalNormal operator="1" data="------------------------------"/>'
           + $rows
-          + '<printNonFiscalNormal operator="1" data="------------------------------"/>'
-          + '<printNonFiscalNormal operator="1" data="Per resi e cambi porta questo"/>'
-          + '<printNonFiscalNormal operator="1" data="scontrino - codice ' + $code + '"/>'
           + '<printBarCode operator="1" code="' + $code + '" codeType="CODE128" width="2" height="48" hri="2"/>'
           + '<endNonFiscal operator="1"/></printerNonFiscal></s:Body></s:Envelope>'
         try {
-          $body = Invoke-Printer $xml "scontrino cortesia $code"
+          $body = Invoke-Printer $xml "documento $($j.tipo) $code"
           Invoke-RestMethod -Uri "$SERVER/api/printer/$($j._id)/report" -Method Post -Headers $headers `
             -ContentType 'application/json' -Body (@{ ok = $true } | ConvertTo-Json) | Out-Null
           Write-Log "Cortesia $code stampato" 'Green'

@@ -310,6 +310,13 @@ export default function Vendite() {
     if (!code) return;
     setErr('');
     const apriReso = (v: any) => chiedi(() => { setResoV(v); setTrovaArt(''); setTrovaRes(null); });
+    // Codice buono cambio (LUX-BUONO-x) → mostra la scheda buono (residuo, scadenza)
+    if (/^lux-buono-/i.test(code)) {
+      try {
+        const { data } = await api.get(`/sales/buono/${encodeURIComponent(code)}`);
+        setBuonoEmesso(data); setTrovaArt(''); setTrovaRes(null); return;
+      } catch (e: any) { return setErr(e?.response?.data?.message || 'Buono non trovato'); }
+    }
     // Barcode dello scontrino di cortesia (LHX-<n>) → vendita diretta
     if (/^lhx-?\d+$/i.test(code)) {
       try { return apriReso((await api.get(`/sales/cortesia/${encodeURIComponent(code)}`)).data); }
@@ -338,6 +345,18 @@ export default function Vendite() {
       catch { /* barcode di sola anteprima */ }
     }
   }, [cortV]);
+  // Elenco buoni emessi (passkey) + stampa del buono sulla RT come doc non fiscale
+  const [showBuoni, setShowBuoni] = useState(false);
+  const [buoni, setBuoni] = useState<any[]>([]);
+  const caricaBuoni = () => api.get('/sales/buoni').then(r => setBuoni(r.data || [])).catch(() => setBuoni([]));
+  const apriBuoni = () => { setShowBuoni(true); caricaBuoni(); };
+  const stampaBuonoRT = async (codice: string) => {
+    try {
+      await api.post('/printer/buono', { codice });
+      setMsg(`Buono ${codice} in coda alla RT — esce come documento NON fiscale col barcode`);
+      ricaricaJobs();
+    } catch (e: any) { setErr(e?.response?.data?.message || 'Errore stampa buono'); }
+  };
   const confermaCortesia = async () => {
     if (!cortV) return;
     try {
@@ -497,6 +516,9 @@ export default function Vendite() {
           {elev
             ? (utile && <button className="btn alt sm" onClick={apriUtile}>Utile articoli: {euro(utile.utileCent)}</button>)
             : <button className="btn alt sm" onClick={() => chiedi(() => { setShowUtile(true); caricaUtileRep(); })}>🔒 Utile</button>}
+          {elev
+            ? <button className="btn alt" onClick={apriBuoni}>🎟 Buoni cambio</button>
+            : <button className="btn alt" onClick={() => chiedi(apriBuoni)}>🔒 Buoni</button>}
           <button className="btn alt" onClick={() => setShowStorico(v => !v)}>{showStorico ? '▾ Chiudi storico' : '☰ Storico vendite'}</button>
           <button className="btn" onClick={() => setForm(v => !v)}>＋ Nuova vendita</button>
         </div>
@@ -894,11 +916,12 @@ export default function Vendite() {
           <div style={{ background: 'linear-gradient(135deg,#6f1146,#a02868)', borderRadius: 12, padding: '16px 22px', textAlign: 'center', color: '#fdf6e7' }}>
             <div style={{ fontSize: 11, letterSpacing: 2, color: '#f0c75e' }}>BUONO SPESA · {euro(buonoEmesso.residuoCent)}</div>
             <div style={{ fontSize: 24, fontWeight: 'bold', letterSpacing: 1, margin: '6px 0' }}>{buonoEmesso.codice}</div>
-            <div style={{ fontSize: 12, opacity: .85 }}>{buonoEmesso.origine?.descrizione}</div>
+            <div style={{ fontSize: 12, opacity: .85 }}>{buonoEmesso.origine?.descrizione || buonoEmesso.descrizione}{buonoEmesso.attivo === false && ' · ⚠ ESAURITO'}</div>
           </div>
           <p className="small">Si spende in cassa: scrivi il codice nel campo "🎟 Buono" oppure <b>sparalo con la pistola</b> nella scansione articolo — il gestionale riconosce l'importo da solo.</p>
           <div className="row" style={{ gap: 8 }}>
             <button className="btn alt sm" onClick={() => { navigator.clipboard?.writeText(buonoEmesso.codice); alert('Codice copiato'); }}>📋 Copia codice</button>
+            <button className="btn sm" onClick={() => stampaBuonoRT(buonoEmesso.codice)} title="Stampa il buono sulla RT come documento non fiscale col barcode">🖨 Stampa su RT</button>
             <input type="email" placeholder="✉️ email cliente (se non puoi stampare)" style={{ minWidth: 210 }} value={buonoMail} onChange={e => setBuonoMail(e.target.value)} />
             <button className="btn sm" disabled={!buonoMail.includes('@') || buonoMailInvio}
               onClick={async () => {
@@ -941,6 +964,43 @@ export default function Vendite() {
             <button className="btn" style={{ flex: 1 }} onClick={confermaCortesia}>🖨 Stampa sulla RT</button>
             <button className="btn alt" onClick={() => setCortV(null)}>Annulla</button>
           </div>
+        </div>
+        </div>
+      )}
+
+      {/* Elenco buoni cambio emessi: vedi residuo, stampa su RT o manda email */}
+      {showBuoni && (
+        <div className="notif-overlay" onClick={() => setShowBuoni(false)}>
+        <div className="mPanel bmodal-box" style={{ maxWidth: 640 }} onClick={e => e.stopPropagation()}>
+          <div className="row between">
+            <h3 style={{ marginTop: 0 }}>🎟 Buoni cambio emessi</h3>
+            <button className="btn alt sm" onClick={() => setShowBuoni(false)}>✕ Chiudi</button>
+          </div>
+          <p className="muted small">Il cliente porta il codice: lo spari nel campo 🔫 in alto per vedere il buono, o nel campo "🎟 Codice buono" al pagamento per spenderlo.</p>
+          <table className="tbl">
+            <thead><tr><th>Codice</th><th className="r">Residuo</th><th>Stato</th><th>Da reso</th><th>Emesso</th><th /></tr></thead>
+            <tbody>
+              {buoni.map((b: any) => (
+                <tr key={b._id}>
+                  <td><b>{b.codice}</b></td>
+                  <td className="r">{euro(b.residuoCent)}</td>
+                  <td>{b.attivo ? <span className="tag">attivo</span> : <span className="tag off">esaurito</span>}</td>
+                  <td className="muted small">{b.origine?.descrizione || '—'}</td>
+                  <td className="muted small">{b.emessoIl ? new Date(b.emessoIl).toLocaleDateString('it-IT') : ''}</td>
+                  <td className="nowrap">
+                    <button className="linkbtn" onClick={() => stampaBuonoRT(b.codice)} title="Stampa sulla RT come documento non fiscale">🖨</button>
+                    <button className="linkbtn" onClick={async () => {
+                      const email = window.prompt(`Email per il buono ${b.codice}:`, b.client?.email || '');
+                      if (!email) return;
+                      try { await api.post(`/sales/buono/${b.codice}/email`, { email }); setMsg(`Buono ${b.codice} inviato a ${email} ✉️`); }
+                      catch (e: any) { setErr(e?.response?.data?.message || 'Errore invio email'); }
+                    }} title="Manda il buono via email">✉️</button>
+                  </td>
+                </tr>
+              ))}
+              {!buoni.length && <tr><td colSpan={6} className="muted">Nessun buono emesso.</td></tr>}
+            </tbody>
+          </table>
         </div>
         </div>
       )}

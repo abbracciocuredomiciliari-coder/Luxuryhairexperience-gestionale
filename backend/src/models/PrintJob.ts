@@ -5,11 +5,14 @@ import mongoose from 'mongoose';
 const schema = new mongoose.Schema({
   // scontrino = vendita; lettura = rapporto X (non fiscale);
   // chiusura = rapporto Z = chiusura fiscale giornaliera;
-  // cortesia = scontrino NON fiscale con codice LHX-<n> per reso/cambio
-  tipo: { type: String, enum: ['scontrino', 'lettura', 'chiusura', 'cortesia'], default: 'scontrino' },
+  // cortesia = scontrino NON fiscale con codice LHX-<n> per reso/cambio;
+  // buono = buono spesa stampato come documento non fiscale
+  tipo: { type: String, enum: ['scontrino', 'lettura', 'chiusura', 'cortesia', 'buono'], default: 'scontrino' },
   sale: { type: mongoose.Schema.Types.ObjectId, ref: 'Sale' },
   numeroVendita: Number,
   righe: [{ descrizione: String, quantita: Number, prezzoCent: Number }],
+  linee: [String],            // righe libere per documenti non fiscali (buono ecc.)
+  codice: { type: String, default: '' }, // barcode da stampare (LHX-n / LUX-BUONO-x)
   totaleCent: Number,
   metodo: { type: String, default: 'contanti' },            // contanti | pos | mypos | bonifico
   stato: { type: String, enum: ['coda', 'inviato', 'stampato', 'errore', 'annullato'], default: 'coda' },
