@@ -41,7 +41,8 @@ const saleSchema = new mongoose.Schema({
     data: { type: String, default: '' },
     matricola: { type: String, default: '' },
     zNum: { type: String, default: '' },               // chiusura Z dello scontrino (serve per il VOID)
-    stato: { type: String, enum: ['non_emesso', 'emesso', 'errore', 'annullato'], default: 'non_emesso' },
+    // manuale = scontrino battuto a mano sul tastierino della RT (niente numero registrato)
+    stato: { type: String, enum: ['non_emesso', 'emesso', 'errore', 'annullato', 'manuale'], default: 'non_emesso' },
   },
   stornata: { type: Boolean, default: false },
   stornataIl: { type: Date },

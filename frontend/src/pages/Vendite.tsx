@@ -510,6 +510,19 @@ export default function Vendite() {
     await api.patch(`/sales/${v._id}/fiscale`, { numero, data: new Date().toISOString().slice(0, 10), stato: 'emesso' });
     carica();
   };
+  // Scontrino battuto a mano sul tastierino: segna la vendita come fiscale
+  // senza chiedere il numero — sparisce da "da battere" e niente più avvisi
+  const battutoMano = async (v: any) => {
+    await api.patch(`/sales/${v._id}/fiscale`, { stato: 'manuale', data: new Date().toISOString().slice(0, 10) });
+    carica();
+  };
+
+  // Filtro storico: nasconde le vendite "non battute" o mostra solo quelle
+  const [fFisc, setFFisc] = useState<'tutte' | 'emesse' | 'pendenti'>('tutte');
+  const fiscOk = (v: any) => !!v.rifFiscale?.numero || v.rifFiscale?.stato === 'manuale';
+  const venditeFiltrate = vendite.filter((v: any) =>
+    fFisc === 'tutte' ? true : fFisc === 'emesse' ? fiscOk(v) || v.stornata : !fiscOk(v) && !v.stornata);
+  const nPendenti = vendite.filter((v: any) => !fiscOk(v) && !v.stornata).length;
 
   // Coda scontrini RT: ultimo job della vendita (coda / inviato / errore / annullato)
   const jobDi = (v: any) => jobs.find((j: any) => String(j.sale) === String(v._id));
@@ -813,10 +826,17 @@ export default function Vendite() {
         </div>
       )}
 
-      {showStorico && <table className="tbl">
+      {showStorico && <>
+      <div className="row wrap mb" style={{ gap: 6, alignItems: 'center' }}>
+        <span className="muted small">Scontrino fiscale:</span>
+        {([['tutte', 'Tutte'], ['emesse', '✅ battute / a mano'], ['pendenti', `⏳ da battere${nPendenti ? ` (${nPendenti})` : ''}`]] as const).map(([k, lbl]) => (
+          <button key={k} className={`pbtn ${fFisc === k ? 'blue' : 'grey'}`} onClick={() => setFFisc(k)}>{lbl}</button>
+        ))}
+      </div>
+      <table className="tbl">
         <thead><tr><th>N.</th><th>Data</th><th>Voci</th><th>Metodo</th><th>Rif. fiscale</th><th className="r">Totale</th>{elev && <th className="r">Utile</th>}<th /></tr></thead>
         <tbody>
-          {vendite.map(v => (
+          {venditeFiltrate.map(v => (
             <tr key={v._id} className={v.stornata ? 'stornata' : ''}>
               <td>{v.numero}</td>
               <td>{new Date(v.createdAt).toLocaleDateString('it-IT')} {new Date(v.createdAt).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })}</td>
@@ -829,12 +849,17 @@ export default function Vendite() {
               <td>{v.stornata ? <span className="tag off">stornata</span>
                 : v.rifFiscale?.numero ? <span className="tag" style={v.rifFiscale.stato === 'annullato' ? { background: '#fde8e8', color: '#c0392b' } : undefined}>
                     RT {v.rifFiscale.numero}{v.rifFiscale.stato === 'annullato' ? ' ⛔ annullato' : ''}</span>
+                : v.rifFiscale?.stato === 'manuale' ? <span className="tag alt">⌨ a mano</span>
                 : (() => {
                   const j = jobDi(v);
-                  if (!j) return <button className="pbtn grey" onClick={() => rifFiscale(v)}>annota RT</button>;
+                  if (!j) return <>
+                    <button className="pbtn grey" onClick={() => rifFiscale(v)}>annota RT</button>
+                    <button className="pbtn grey" onClick={() => battutoMano(v)} title="Scontrino già battuto sul tastierino — segna senza numero">⌨ a mano</button>
+                  </>;
                   if (j.stato === 'annullato') return <>
                     <span className="tag off">RT tolto</span>{' '}
                     <button className="pbtn grey" onClick={() => rifFiscale(v)}>annota RT</button>
+                    <button className="pbtn grey" onClick={() => battutoMano(v)} title="Scontrino già battuto sul tastierino — segna senza numero">⌨ a mano</button>
                     <button className="pbtn green" onClick={() => stampaOra(j)} title="Rimetti in coda alla stampante">↺ stampa</button>
                   </>;
                   return <>
@@ -857,9 +882,9 @@ export default function Vendite() {
               </>}</td>
             </tr>
           ))}
-          {!vendite.length && <tr><td colSpan={8} className="muted">Nessuna vendita registrata.</td></tr>}
+          {!venditeFiltrate.length && <tr><td colSpan={8} className="muted">{fFisc === 'pendenti' ? 'Nessuna vendita in attesa di scontrino — tutto battuto ✓' : 'Nessuna vendita in questo filtro.'}</td></tr>}
         </tbody>
-      </table>}
+      </table></>}
 
       {resoV && (
         <div className="notif-overlay" onClick={chiudiReso}>
