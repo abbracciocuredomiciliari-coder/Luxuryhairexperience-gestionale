@@ -121,7 +121,8 @@ export default function Vendite() {
 
   // Lettore barcode: mostra il pannello articolo (prezzo + sconto) prima di aggiungere
   const scansione = async () => {
-    const code = scan.trim();
+    // Scanner USB su layout IT: il "-" del barcode arriva come "'" — normalizza
+    const code = scan.trim().replace(/['’‘`]/g, '-');
     if (!code) return;
     setScanMsg('');
     try {
@@ -348,7 +349,7 @@ export default function Vendite() {
   const [trovaArt, setTrovaArt] = useState('');
   const [trovaRes, setTrovaRes] = useState<{ prodotto: any; vendite: any[] } | null>(null);
   const trovaVendita = async () => {
-    const code = trovaArt.trim();
+    const code = trovaArt.trim().replace(/['’‘`]/g, '-');
     if (!code) return;
     setErr('');
     const apriReso = (v: any) => chiedi(() => { setResoV(v); setTrovaArt(''); setTrovaRes(null); });
