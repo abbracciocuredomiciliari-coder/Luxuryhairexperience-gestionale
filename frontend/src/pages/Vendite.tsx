@@ -560,10 +560,11 @@ export default function Vendite() {
     setDabTick(Date.now());
     if (fFisc === 'pendenti') setFFisc('tutte');
   };
-  const fFiscEff = !dabOk && fFisc === 'pendenti' ? 'emesse' : fFisc;
+  const fFiscEff = !dabOk && fFisc === 'pendenti' ? 'tutte' : fFisc;
+  // 'tutte' = storico COMPLETO come i movimenti di cassa (anche le "da battere");
+  // solo la vista dedicata alle pendenti resta dietro la finestra PIN da 30 min.
   const venditeFiltrate = vendite.filter((v: any) =>
-    !dabOk ? fiscOk(v) || v.stornata   // senza finestra 30min i "da battere" non esistono
-      : fFiscEff === 'tutte' ? true
+      fFiscEff === 'tutte' ? true
       : fFiscEff === 'emesse' ? fiscOk(v) || v.stornata
       : !fiscOk(v) && !v.stornata);
   const nPendenti = vendite.filter((v: any) => !fiscOk(v) && !v.stornata).length;
