@@ -3,7 +3,7 @@ import api from '../api';
 
 // Passkey funzioni protette: il gestionale resta loggato col solo utente,
 // ma prezzi/scorte/cassa/report/contatti si aprono solo con la passkey.
-// Lo sblocco dura 8h (token elevato in lux_elev); "Blocca" richiude subito.
+// Lo sblocco dura 2h (token elevato in lux_elev); "Blocca" richiude subito.
 
 interface Ctx {
   elev: boolean;

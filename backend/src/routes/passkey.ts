@@ -18,14 +18,14 @@ router.get('/stato', async (req, res) => {
   res.json({ configurata: !!cfg?.passkeyHash, sbloccata: await isElevated(req) });
 });
 
-// POST /api/passkey/unlock { pin } → token elevato 8h (header x-elevation)
+// POST /api/passkey/unlock { pin } → token elevato 2h (header x-elevation)
 router.post('/unlock', async (req, res) => {
   const cfg = await SalonConfig.findOne().lean();
   if (!cfg?.passkeyHash) return res.status(400).json({ message: 'Passkey non ancora configurata' });
   const ok = await bcrypt.compare(String(req.body?.pin || ''), cfg.passkeyHash);
   if (!ok) return res.status(403).json({ message: 'Passkey errata', locked: true });
-  const token = jwt.sign({ type: 'elev', pv: cfg.passkeyVersion || 1 }, JWT_SECRET, { expiresIn: '8h' });
-  res.json({ elevation: token, scadeOre: 8 });
+  const token = jwt.sign({ type: 'elev', pv: cfg.passkeyVersion || 1 }, JWT_SECRET, { expiresIn: '2h' });
+  res.json({ elevation: token, scadeOre: 2 });
 });
 
 // POST /api/passkey/setup { passkey, master } — prima configurazione.

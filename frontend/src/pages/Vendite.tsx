@@ -527,12 +527,18 @@ export default function Vendite() {
   };
 
   // Filtro storico: nasconde le vendite "non battute" o mostra solo quelle.
-  // Senza passkey i "da battere" sono INVISIBILI: il filtro si sblocca col PIN.
+  // "Da battere" ha una finestra PROPRIA di 30 minuti (più stretta dello
+  // sblocco passkey da 2h): scaduta, la voce si richiude da sola.
   const [fFisc, setFFisc] = useState<'tutte' | 'emesse' | 'pendenti'>('tutte');
   const fiscOk = (v: any) => !!v.rifFiscale?.numero || v.rifFiscale?.stato === 'manuale';
-  const fFiscEff = elev ? fFisc : (fFisc === 'pendenti' ? 'emesse' : fFisc);
+  const dabValid = () => Date.now() - Number(localStorage.getItem('lux_dab_ts') || 0) < 30 * 60 * 1000;
+  const [dabTick, setDabTick] = useState(0); // ri-render ogni 15s → scade in diretta
+  useEffect(() => { const t = setInterval(() => setDabTick(Date.now()), 15000); return () => clearInterval(t); }, []);
+  const dabOk = dabTick >= 0 && dabValid();
+  const apriDab = () => { localStorage.setItem('lux_dab_ts', String(Date.now())); setDabTick(Date.now()); setFFisc('pendenti'); };
+  const fFiscEff = !dabOk && fFisc === 'pendenti' ? 'emesse' : fFisc;
   const venditeFiltrate = vendite.filter((v: any) =>
-    !elev ? fiscOk(v) || v.stornata   // senza passkey i "da battere" non esistono proprio
+    !dabOk ? fiscOk(v) || v.stornata   // senza finestra 30min i "da battere" non esistono
       : fFiscEff === 'tutte' ? true
       : fFiscEff === 'emesse' ? fiscOk(v) || v.stornata
       : !fiscOk(v) && !v.stornata);
@@ -854,10 +860,11 @@ export default function Vendite() {
         {([['tutte', 'Tutte'], ['emesse', '✅ battute / a mano']] as const).map(([k, lbl]) => (
           <button key={k} className={`pbtn ${fFisc === k ? 'blue' : 'grey'}`} onClick={() => setFFisc(k)}>{lbl}</button>
         ))}
-        {elev
+        {dabOk
           ? <button className={`pbtn ${fFisc === 'pendenti' ? 'blue' : 'grey'}`} onClick={() => setFFisc('pendenti')}>⏳ da battere{nPendenti ? ` (${nPendenti})` : ''}</button>
           : <>
               <button className="pbtn grey" title="Protetto" onClick={() => {
+                if (elev) { apriDab(); return; } // sessione passkey attiva: riapre i 30min senza ridigitare
                 setLockMsg('Funzione non disponibile'); setStealthPin('');
                 setTimeout(() => stealthRef.current?.focus(), 60);
               }}>🔒{lockMsg && nPendenti ? ` (${nPendenti})` : ''}</button>
@@ -869,7 +876,7 @@ export default function Vendite() {
                   onKeyDown={async e => {
                     if (e.key !== 'Enter' || !stealthPin) return;
                     const pin = stealthPin; setStealthPin('');
-                    if (await confermaPin(pin)) { setLockMsg(''); setFFisc('pendenti'); }
+                    if (await confermaPin(pin)) { setLockMsg(''); apriDab(); }
                   }}
                   onBlur={() => { setLockMsg(''); setStealthPin(''); }}
                   style={{ width: 1, height: 1, opacity: 0.02, border: 'none', padding: 0, position: 'absolute' }} />
