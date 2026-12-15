@@ -18,7 +18,10 @@ export default function PasskeyModal() {
         <div className="pk-lock">🔒</div>
         <h3>Funzione protetta</h3>
         <p className="muted small">Inserisci la passkey per continuare</p>
-        <input ref={inp} className="pk-pin" type="password" inputMode="numeric" value={pin}
+        {/* Testo mascherato, NON type=password: Chrome non propone di salvarla */}
+        <input ref={inp} className="pk-pin" type="text" inputMode="numeric" value={pin}
+          autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false}
+          style={{ WebkitTextSecurity: 'disc' } as any}
           onChange={e => setPin(e.target.value.replace(/\D/g, '').slice(0, 8))}
           onKeyDown={e => e.key === 'Enter' && invia()} placeholder="••••" />
         {err && <div className="pk-err">{err}</div>}

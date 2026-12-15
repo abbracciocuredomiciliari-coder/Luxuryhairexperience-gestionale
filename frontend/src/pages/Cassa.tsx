@@ -146,7 +146,8 @@ export default function Cassa() {
                   cassaPinRef.current?.focus();
                 }}>🔒{cassaMsg && cassaShowN && nNascoste ? ` (${nNascoste})` : ''}</button>
                 {/* PIN invisibile sempre nel DOM: il primo tasto digitato non si perde */}
-                <input ref={cassaPinRef} type="password" autoComplete="off" value={cassaPin}
+                <input ref={cassaPinRef} type="text" autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false}
+                  value={cassaPin}
                   onChange={e => setCassaPin(e.target.value)}
                   onKeyDown={async e => {
                     if (e.key !== 'Enter' || !cassaPin) return;

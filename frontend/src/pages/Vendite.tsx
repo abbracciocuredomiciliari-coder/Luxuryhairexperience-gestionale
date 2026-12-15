@@ -891,7 +891,8 @@ export default function Vendite() {
               }}>🔒{lockMsg && showN && nPendenti ? ` (${nPendenti})` : ''}</button>
               {/* Input PIN invisibile SEMPRE nel DOM: al primo click del lucchetto
                   prende il focus subito — nessun carattere digitato va perso */}
-              <input ref={stealthRef} type="password" autoComplete="off" value={stealthPin}
+              <input ref={stealthRef} type="text" autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false}
+                value={stealthPin}
                 onChange={e => setStealthPin(e.target.value)}
                 onKeyDown={async e => {
                   if (e.key !== 'Enter' || !stealthPin) return;

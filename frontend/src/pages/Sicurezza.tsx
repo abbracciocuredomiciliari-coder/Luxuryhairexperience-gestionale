@@ -44,9 +44,12 @@ export default function Sicurezza() {
     } catch (e: any) { setErr(e?.response?.data?.message || 'Errore'); }
   };
 
+  // Testo mascherato, NON type=password: Chrome non propone di salvare la passkey
   const pin = (v: string, set: (s: string) => void, ph = '4–8 cifre') => (
-    <input type="password" inputMode="numeric" placeholder={ph} value={v}
-      onChange={e => set(e.target.value.replace(/\D/g, '').slice(0, 8))} style={{ width: 150 }} />
+    <input type="text" inputMode="numeric" placeholder={ph} value={v}
+      autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false}
+      onChange={e => set(e.target.value.replace(/\D/g, '').slice(0, 8))}
+      style={{ width: 150, WebkitTextSecurity: 'disc' } as any} />
   );
 
   return (
