@@ -23,7 +23,7 @@ router.post('/unlock', async (req, res) => {
   const cfg = await SalonConfig.findOne().lean();
   if (!cfg?.passkeyHash) return res.status(400).json({ message: 'Passkey non ancora configurata' });
   const ok = await bcrypt.compare(String(req.body?.pin || ''), cfg.passkeyHash);
-  if (!ok) return res.status(403).json({ message: 'Passkey errata', locked: true });
+  if (!ok) return res.status(403).json({ message: 'Passkey errata' }); // niente flag 'locked': non deve riaprire il modal PIN
   const token = jwt.sign({ type: 'elev', pv: cfg.passkeyVersion || 1 }, JWT_SECRET, { expiresIn: '2h' });
   res.json({ elevation: token, scadeOre: 2 });
 });

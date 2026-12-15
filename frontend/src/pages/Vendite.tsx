@@ -53,6 +53,7 @@ export default function Vendite() {
   const [vendOp, setVendOp] = useState('');            // operatore OBBLIGATORIO in vendita parrucchiere
   // Lucchetto "da battere": sblocco invisibile — digiti la passkey (non si vede) + Invio
   const [lockMsg, setLockMsg] = useState('');
+  const [showN, setShowN] = useState(false); // secondo click sul 🔒 → mostra il conteggio
   const [stealthPin, setStealthPin] = useState('');
   const stealthRef = useRef<HTMLInputElement>(null);
   const [posTab, setPosTab] = useState<'servizi' | 'prodotti'>('servizi'); // cassa touchscreen
@@ -865,22 +866,22 @@ export default function Vendite() {
           : <>
               <button className="pbtn grey" title="Protetto" onClick={() => {
                 if (elev) { apriDab(); return; } // sessione passkey attiva: riapre i 30min senza ridigitare
+                if (lockMsg) { setShowN(v => !v); return; } // secondo click → mostra/nasconde il conteggio
                 setLockMsg('Funzione non disponibile'); setStealthPin('');
-                setTimeout(() => stealthRef.current?.focus(), 60);
-              }}>🔒{lockMsg && nPendenti ? ` (${nPendenti})` : ''}</button>
-              {lockMsg && <>
-                <span className="muted small">{lockMsg}</span>
-                {/* PIN invisibile: digiti la passkey (non si vede) + Invio → si apre */}
-                <input ref={stealthRef} type="password" autoComplete="off" value={stealthPin}
-                  onChange={e => setStealthPin(e.target.value)}
-                  onKeyDown={async e => {
-                    if (e.key !== 'Enter' || !stealthPin) return;
-                    const pin = stealthPin; setStealthPin('');
-                    if (await confermaPin(pin)) { setLockMsg(''); apriDab(); }
-                  }}
-                  onBlur={() => { setLockMsg(''); setStealthPin(''); }}
-                  style={{ width: 1, height: 1, opacity: 0.02, border: 'none', padding: 0, position: 'absolute' }} />
-              </>}
+                stealthRef.current?.focus(); // input già nel DOM: il primo tasto si perde mai
+              }}>🔒{lockMsg && showN && nPendenti ? ` (${nPendenti})` : ''}</button>
+              {/* Input PIN invisibile SEMPRE nel DOM: al primo click del lucchetto
+                  prende il focus subito — nessun carattere digitato va perso */}
+              <input ref={stealthRef} type="password" autoComplete="off" value={stealthPin}
+                onChange={e => setStealthPin(e.target.value)}
+                onKeyDown={async e => {
+                  if (e.key !== 'Enter' || !stealthPin) return;
+                  const pin = stealthPin; setStealthPin('');
+                  if (await confermaPin(pin)) { setLockMsg(''); setShowN(false); apriDab(); }
+                }}
+                onBlur={() => { setLockMsg(''); setShowN(false); setStealthPin(''); }}
+                style={{ width: 1, height: 1, opacity: 0.02, border: 'none', padding: 0, position: 'absolute' }} />
+              {lockMsg && <span className="muted small">{lockMsg}</span>}
             </>}
       </div>
       <table className="tbl">
