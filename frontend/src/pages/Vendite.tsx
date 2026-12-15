@@ -140,7 +140,17 @@ export default function Vendite() {
           return;
         }
         setScanMsg(`Buono ${code} esaurito o non attivo`);
-      } catch { setScanMsg(`Codice ${code} non trovato in boutique`); }
+      } catch {
+        // Forse è il barcode dello scontrino di cortesia (LHX-<n>) → reso/cambio
+        if (/^lhx-?\d+$/i.test(code)) {
+          try {
+            const { data: v } = await api.get(`/sales/cortesia/${encodeURIComponent(code)}`);
+            chiedi(() => { setResoV(v); setScan(''); });
+          } catch { setScanMsg(`Codice cortesia ${code} non trovato`); }
+          return;
+        }
+        setScanMsg(`Codice ${code} non trovato in boutique`);
+      }
     }
   };
 
