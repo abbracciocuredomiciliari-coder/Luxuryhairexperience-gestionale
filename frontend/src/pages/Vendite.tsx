@@ -517,11 +517,16 @@ export default function Vendite() {
     carica();
   };
 
-  // Filtro storico: nasconde le vendite "non battute" o mostra solo quelle
+  // Filtro storico: nasconde le vendite "non battute" o mostra solo quelle.
+  // Senza passkey i "da battere" sono INVISIBILI: il filtro si sblocca col PIN.
   const [fFisc, setFFisc] = useState<'tutte' | 'emesse' | 'pendenti'>('tutte');
   const fiscOk = (v: any) => !!v.rifFiscale?.numero || v.rifFiscale?.stato === 'manuale';
+  const fFiscEff = elev ? fFisc : (fFisc === 'pendenti' ? 'emesse' : fFisc);
   const venditeFiltrate = vendite.filter((v: any) =>
-    fFisc === 'tutte' ? true : fFisc === 'emesse' ? fiscOk(v) || v.stornata : !fiscOk(v) && !v.stornata);
+    !elev ? fiscOk(v) || v.stornata   // senza passkey i "da battere" non esistono proprio
+      : fFiscEff === 'tutte' ? true
+      : fFiscEff === 'emesse' ? fiscOk(v) || v.stornata
+      : !fiscOk(v) && !v.stornata);
   const nPendenti = vendite.filter((v: any) => !fiscOk(v) && !v.stornata).length;
 
   // Coda scontrini RT: ultimo job della vendita (coda / inviato / errore / annullato)
@@ -829,9 +834,12 @@ export default function Vendite() {
       {showStorico && <>
       <div className="row wrap mb" style={{ gap: 6, alignItems: 'center' }}>
         <span className="muted small">Scontrino fiscale:</span>
-        {([['tutte', 'Tutte'], ['emesse', '✅ battute / a mano'], ['pendenti', `⏳ da battere${nPendenti ? ` (${nPendenti})` : ''}`]] as const).map(([k, lbl]) => (
+        {([['tutte', 'Tutte'], ['emesse', '✅ battute / a mano']] as const).map(([k, lbl]) => (
           <button key={k} className={`pbtn ${fFisc === k ? 'blue' : 'grey'}`} onClick={() => setFFisc(k)}>{lbl}</button>
         ))}
+        {elev
+          ? <button className={`pbtn ${fFisc === 'pendenti' ? 'blue' : 'grey'}`} onClick={() => setFFisc('pendenti')}>⏳ da battere{nPendenti ? ` (${nPendenti})` : ''}</button>
+          : <button className="pbtn grey" onClick={() => chiedi(() => setFFisc('pendenti'))} title="Protetto da passkey">🔒 da battere{nPendenti ? ` (${nPendenti})` : ''}</button>}
       </div>
       <table className="tbl">
         <thead><tr><th>N.</th><th>Data</th><th>Voci</th><th>Metodo</th><th>Rif. fiscale</th><th className="r">Totale</th>{elev && <th className="r">Utile</th>}<th /></tr></thead>
