@@ -611,7 +611,8 @@ export default function Vendite() {
         <span style={{ fontSize: '1.3rem' }}>🔫</span>
         <input value={trovaArt} onChange={e => setTrovaArt(e.target.value)}
           onKeyDown={e => { if (e.key === 'Enter') trovaVendita(); }}
-          placeholder="Reso/cambio rapido: spara l'articolo o il codice LHX dello scontrino di cortesia + Invio"
+          name="scansione-reso" type="text" autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false}
+          placeholder="Spara qui: articolo, codice buono LUX-BUONO o scontrino cortesia LHX + Invio"
           style={{ flex: 1, minWidth: 240, fontSize: '1.1rem', padding: '11px 13px', borderRadius: 10, border: '1.5px solid var(--line)' }} />
         <button className="btn alt" onClick={trovaVendita}>Vai al reso</button>
       </div>
