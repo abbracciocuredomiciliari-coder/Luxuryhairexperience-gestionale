@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import api from '../api';
 import { usePasskey } from '../context/Passkey';
 
@@ -16,8 +16,21 @@ export default function Cassa() {
   const [verificato, setVerificato] = useState<Record<string, string>>({});
   const [nuovo, setNuovo] = useState({ tipo: 'entrata', reparto: 'parrucchiere', metodo: 'contanti', importo: '', nota: '' });
   const [msg, setMsg] = useState('');
-  const { chiedi } = usePasskey();
+  const { chiedi, conferma: confermaPin } = usePasskey();
   const [rtJob, setRtJob] = useState<any | null>(null);
+
+  // 🔒 Cassa completa: di default contano SOLO gli scontrini emessi/battuti a
+  // mano. Lucchetto → "Funzione non disponibile" → passkey invisibile + Invio
+  // → cassa completa per 30 minuti, poi si richiude da sola.
+  const [cassaMsg, setCassaMsg] = useState('');
+  const [cassaShowN, setCassaShowN] = useState(false); // 2° click 🔒 → mostra quante vendite non battute
+  const [nNascoste, setNNascoste] = useState(0);
+  const [cassaPin, setCassaPin] = useState('');
+  const cassaPinRef = useRef<HTMLInputElement>(null);
+  const [cassaTick, setCassaTick] = useState(0);
+  useEffect(() => { const t = setInterval(() => setCassaTick(Date.now()), 15000); return () => clearInterval(t); }, []);
+  const cassaOk = cassaTick >= 0 && Date.now() - Number(localStorage.getItem('lux_cassa_ts') || 0) < 30 * 60 * 1000;
+  const apriCassa = () => { localStorage.setItem('lux_cassa_ts', String(Date.now())); setCassaTick(Date.now()); };
 
   // Report storico: split parrucchiere/abbigliamento + incassato per operatore
   const [repPer, setRepPer] = useState<'oggi' | 'settimana' | 'mese' | 'custom'>('oggi');
@@ -39,11 +52,17 @@ export default function Cassa() {
   useEffect(() => { if (tab === 'storico') caricaReport(); }, [tab, repPer, repDa, repA]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const carica = () => {
-    api.get('/cash/movimenti', { params: { from: giorno, to: giorno } }).then(r => setMovs(r.data || []));
-    api.get(`/cash/giornata/${giorno}`).then(r => setGiornata(r.data));
+    const par = cassaOk ? {} : { fiscali: '1' }; // vista pubblica: solo scontrini emessi
+    api.get('/cash/movimenti', { params: { from: giorno, to: giorno, ...par } }).then(r => setMovs(r.data || []));
+    api.get(`/cash/giornata/${giorno}`, { params: par }).then(r => setGiornata(r.data));
     api.get('/cash/chiusure').then(r => setChiusure(r.data || []));
+    // Quante vendite del giorno sono senza scontrino (numero mostrato col 2° click 🔒)
+    api.get('/sales', { params: { from: giorno, to: giorno } }).then(r =>
+      setNNascoste((r.data || []).filter((v: any) =>
+        !v.stornata && !(v.rifFiscale?.numero || v.rifFiscale?.stato === 'manuale')).length)
+    ).catch(() => {});
   };
-  useEffect(carica, [giorno]);
+  useEffect(carica, [giorno, cassaOk]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const salva = async () => {
     setMsg('');
@@ -96,13 +115,38 @@ export default function Cassa() {
   return (
     <div className="fade-in">
       <div className="row between mb wrap">
-        <div className="seg">
-          <button className={tab === 'movimenti' ? 'on' : ''} onClick={() => setTab('movimenti')}>Movimenti</button>
-          <button className={tab === 'chiusura' ? 'on' : ''} onClick={() => setTab('chiusura')}>Chiusura giornata</button>
-          <button className={tab === 'storico' ? 'on' : ''} onClick={() => setTab('storico')}>Storico chiusure</button>
+        <div className="row wrap" style={{ gap: 8, alignItems: 'center' }}>
+          <div className="seg">
+            <button className={tab === 'movimenti' ? 'on' : ''} onClick={() => setTab('movimenti')}>Movimenti</button>
+            <button className={tab === 'chiusura' ? 'on' : ''} onClick={() => setTab('chiusura')}>Chiusura giornata</button>
+            <button className={tab === 'storico' ? 'on' : ''} onClick={() => setTab('storico')}>Storico chiusure</button>
+          </div>
+          {cassaOk
+            ? <span className="tag" style={{ background: '#eef2ea', color: '#5c6e62' }} title="Cassa completa — tutti gli incassi, anche senza scontrino (30 min)">🔓 completa</span>
+            : <>
+                <button className="pbtn grey" title="Protetto" onClick={() => {
+                  if (cassaMsg) { setCassaShowN(v => !v); return; } // 2° click → mostra/nasconde il numero
+                  setCassaMsg('Funzione non disponibile'); setCassaPin('');
+                  cassaPinRef.current?.focus();
+                }}>🔒{cassaMsg && cassaShowN && nNascoste ? ` (${nNascoste})` : ''}</button>
+                {/* PIN invisibile sempre nel DOM: il primo tasto digitato non si perde */}
+                <input ref={cassaPinRef} type="password" autoComplete="off" value={cassaPin}
+                  onChange={e => setCassaPin(e.target.value)}
+                  onKeyDown={async e => {
+                    if (e.key !== 'Enter' || !cassaPin) return;
+                    const pin = cassaPin; setCassaPin('');
+                    if (await confermaPin(pin)) { setCassaMsg(''); setCassaShowN(false); apriCassa(); }
+                  }}
+                  onBlur={() => { setCassaMsg(''); setCassaShowN(false); setCassaPin(''); }}
+                  style={{ width: 1, height: 1, opacity: 0.02, border: 'none', padding: 0, position: 'absolute' }} />
+                {cassaMsg && <span className="muted small">{cassaMsg}</span>}
+              </>}
         </div>
         <input type="date" value={giorno} onChange={e => setGiorno(e.target.value)} className="datepick" />
       </div>
+      {!cassaOk && giornata && (
+        <p className="muted small" style={{ marginTop: -8 }}>Vista riservata: i totali contano solo gli scontrini emessi o battuti a mano.</p>
+      )}
       {msg && <div className="err mb">{msg}</div>}
 
       {giornata && (

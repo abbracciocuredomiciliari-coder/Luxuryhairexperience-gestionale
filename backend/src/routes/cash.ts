@@ -1,7 +1,21 @@
 import { Router } from 'express';
 import CashMovement from '../models/CashMovement';
 import CashClosure from '../models/CashClosure';
+import Sale from '../models/Sale';
 import { requireAuth, requireElevated } from '../middleware/auth';
+
+// Vista "solo scontrini emessi": i movimenti legati a vendite senza documento
+// fiscale (né emesso né battuto a mano) escono dai totali della cassa.
+const filtraFiscali = async (movs: any[]) => {
+  const ids = movs
+    .filter(m => ['sale', 'storno'].includes(m.collegamento?.tipo) && m.collegamento?.rifId)
+    .map(m => m.collegamento.rifId);
+  if (!ids.length) return movs;
+  const sales = await Sale.find({ _id: { $in: ids } }).select('rifFiscale').lean();
+  const ok = new Set(sales.filter(s => ['emesso', 'manuale'].includes((s as any).rifFiscale?.stato || '')).map(s => String(s._id)));
+  return movs.filter(m =>
+    !['sale', 'storno'].includes(m.collegamento?.tipo) || !m.collegamento?.rifId || ok.has(String(m.collegamento.rifId)));
+};
 
 const router = Router();
 // Cassa = movimenti, totali e chiusure: tutta protetta da passkey.
@@ -23,7 +37,9 @@ router.get('/movimenti', async (req, res) => {
   if (tipo) q.tipo = tipo;
   if (metodo) q.metodo = metodo;
   if (reparto) q.reparto = reparto;
-  res.json(await CashMovement.find(q).sort({ data: -1 }).limit(500));
+  let movs = await CashMovement.find(q).sort({ data: -1 }).limit(500);
+  if (req.query.fiscali) movs = await filtraFiscali(movs) as any;
+  res.json(movs);
 });
 
 // POST /api/cash/movimenti — movimento manuale (entrata o uscita)
@@ -51,9 +67,10 @@ router.delete('/movimenti/:id', async (req, res) => {
 // GET /api/cash/giornata/:giorno — atteso per metodo di un giorno (per la chiusura)
 router.get('/giornata/:giorno', async (req, res) => {
   const giorno = req.params.giorno;
-  const movs = await CashMovement.find({
+  let movs = await CashMovement.find({
     data: { $gte: new Date(`${giorno}T00:00:00`), $lte: new Date(`${giorno}T23:59:59.999`) },
-  });
+  }).lean();
+  if (req.query.fiscali) movs = await filtraFiscali(movs) as any;
   const perMetodo = METODI.map(metodo => {
     const entrate = movs.filter(m => m.metodo === metodo && m.tipo === 'entrata').reduce((s, m) => s + m.importoCent, 0);
     const uscite = movs.filter(m => m.metodo === metodo && m.tipo === 'uscita').reduce((s, m) => s + m.importoCent, 0);
