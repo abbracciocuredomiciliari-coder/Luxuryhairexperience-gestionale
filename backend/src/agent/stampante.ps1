@@ -88,23 +88,23 @@ while ($true) {
             $rows += '<printNonFiscalNormal operator="1" data="' + $t + '"/>'
           }
         } else {
-          $rows = '<printNonFiscalNormal operator="1" data="SCONTRINO DI CORTESIA"/>'
-            + '<printNonFiscalNormal operator="1" data="documento NON fiscale"/>'
-            + '<printNonFiscalNormal operator="1" data="LUXURY HAIR EXPERIENCE"/>'
-            + '<printNonFiscalNormal operator="1" data="------------------------------"/>'
+          $rows = '<printNonFiscalNormal operator="1" data="SCONTRINO DI CORTESIA"/>' +
+            '<printNonFiscalNormal operator="1" data="documento NON fiscale"/>' +
+            '<printNonFiscalNormal operator="1" data="LUXURY HAIR EXPERIENCE"/>' +
+            '<printNonFiscalNormal operator="1" data="------------------------------"/>'
           foreach ($x in $j.righe) {
             $desc = ([string]$x.descrizione -replace '[<>&"'']', ' ' -replace '[^\x20-\x7E]', '?')
             if ($desc.Length -gt 34) { $desc = $desc.Substring(0, 34) }
             $rows += '<printNonFiscalNormal operator="1" data="' + $x.quantita + 'x ' + $desc + '"/>'
           }
-          $rows += '<printNonFiscalNormal operator="1" data="------------------------------"/>'
-            + '<printNonFiscalNormal operator="1" data="Per resi e cambi porta questo"/>'
-            + '<printNonFiscalNormal operator="1" data="scontrino - codice ' + $code + '"/>'
+          $rows += '<printNonFiscalNormal operator="1" data="------------------------------"/>' +
+            '<printNonFiscalNormal operator="1" data="Per resi e cambi porta questo"/>' +
+            '<printNonFiscalNormal operator="1" data="scontrino - codice ' + $code + '"/>'
         }
-        $xml = '<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><printerNonFiscal><beginNonFiscal operator="1"/>'
-          + $rows
-          + '<printBarCode operator="1" code="' + $code + '" codeType="CODE128" width="2" height="48" hri="2"/>'
-          + '<endNonFiscal operator="1"/></printerNonFiscal></s:Body></s:Envelope>'
+        $xml = '<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><printerNonFiscal><beginNonFiscal operator="1"/>' +
+          $rows +
+          '<printBarCode operator="1" code="' + $code + '" type="CODE128" position="1" width="2" height="48" hri="2"/>' +
+          '<endNonFiscal operator="1"/></printerNonFiscal></s:Body></s:Envelope>'
         try {
           $body = Invoke-Printer $xml "documento $($j.tipo) $code"
           Invoke-RestMethod -Uri "$SERVER/api/printer/$($j._id)/report" -Method Post -Headers $headers `
@@ -150,9 +150,9 @@ while ($true) {
         $v = $j.void
         $vm = 'VOID ' + $v.zNum + ' ' + $v.docNum + ' ' + $v.docDate + ' ' + $v.matricola
         Write-Log "VOID fiscale scontrino n.$($v.docNum) (chiusura Z $($v.zNum) del $($v.docDate))"
-        $xml = '<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><printerFiscalReceipt><beginFiscalReceipt operator="1"/>'
-          + '<printRecMessage messageType="4" index="1" operator="1" message="' + $vm + '"/>'
-          + '<endFiscalReceipt operator="1"/></printerFiscalReceipt></s:Body></s:Envelope>'
+        $xml = '<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><printerFiscalReceipt><beginFiscalReceipt operator="1"/>' +
+          '<printRecMessage messageType="4" index="1" operator="1" message="' + $vm + '"/>' +
+          '<endFiscalReceipt operator="1"/></printerFiscalReceipt></s:Body></s:Envelope>'
         try {
           Invoke-Printer $xml "VOID scontrino n.$($v.docNum)" | Out-Null
           Invoke-RestMethod -Uri "$SERVER/api/printer/$($j._id)/report" -Method Post -Headers $headers `
