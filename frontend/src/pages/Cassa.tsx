@@ -16,7 +16,7 @@ export default function Cassa() {
   const [verificato, setVerificato] = useState<Record<string, string>>({});
   const [nuovo, setNuovo] = useState({ tipo: 'entrata', reparto: 'parrucchiere', metodo: 'contanti', importo: '', nota: '' });
   const [msg, setMsg] = useState('');
-  const { chiedi, conferma: confermaPin } = usePasskey();
+  const { elev, chiedi, conferma: confermaPin } = usePasskey();
   const [rtJob, setRtJob] = useState<any | null>(null);
 
   // 🔒 Cassa completa: di default contano SOLO gli scontrini emessi/battuti a
@@ -29,8 +29,19 @@ export default function Cassa() {
   const cassaPinRef = useRef<HTMLInputElement>(null);
   const [cassaTick, setCassaTick] = useState(0);
   useEffect(() => { const t = setInterval(() => setCassaTick(Date.now()), 15000); return () => clearInterval(t); }, []);
-  const cassaOk = cassaTick >= 0 && Date.now() - Number(localStorage.getItem('lux_cassa_ts') || 0) < 30 * 60 * 1000;
-  const apriCassa = () => { localStorage.setItem('lux_cassa_ts', String(Date.now())); setCassaTick(Date.now()); };
+  // lux_cassa_lock=1: chiuso a mano con la ✕ → anche con passkey attiva serve il PIN
+  const cassaLocked = () => localStorage.getItem('lux_cassa_lock') === '1';
+  const cassaOk = cassaTick >= 0 && !cassaLocked() && Date.now() - Number(localStorage.getItem('lux_cassa_ts') || 0) < 30 * 60 * 1000;
+  const apriCassa = () => {
+    localStorage.setItem('lux_cassa_ts', String(Date.now()));
+    localStorage.removeItem('lux_cassa_lock');
+    setCassaTick(Date.now());
+  };
+  const chiudiCassa = () => {
+    localStorage.removeItem('lux_cassa_ts');
+    localStorage.setItem('lux_cassa_lock', '1');
+    setCassaTick(Date.now());
+  };
 
   // Report storico: split parrucchiere/abbigliamento + incassato per operatore
   const [repPer, setRepPer] = useState<'oggi' | 'settimana' | 'mese' | 'custom'>('oggi');
@@ -125,10 +136,11 @@ export default function Cassa() {
             ? <span className="row" style={{ gap: 4 }}>
                 <span className="tag" style={{ background: '#eef2ea', color: '#5c6e62' }} title="Cassa completa — tutti gli incassi, anche senza scontrino (30 min)">🔓 completa</span>
                 <button className="pbtn red" title="Blocca subito: torna la vista solo scontrini emessi"
-                  onClick={() => { localStorage.removeItem('lux_cassa_ts'); setCassaTick(Date.now()); }}>✕</button>
+                  onClick={chiudiCassa}>✕</button>
               </span>
             : <>
                 <button className="pbtn grey" title="Protetto" onClick={() => {
+                  if (elev && !cassaLocked()) { apriCassa(); return; } // mai chiusa a mano: la sessione riapre i 30min
                   if (cassaMsg) { setCassaShowN(v => !v); return; } // 2° click → mostra/nasconde il numero
                   setCassaMsg('Funzione non disponibile'); setCassaPin('');
                   cassaPinRef.current?.focus();

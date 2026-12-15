@@ -533,10 +533,22 @@ export default function Vendite() {
   const [fFisc, setFFisc] = useState<'tutte' | 'emesse' | 'pendenti'>('tutte');
   const fiscOk = (v: any) => !!v.rifFiscale?.numero || v.rifFiscale?.stato === 'manuale';
   const dabValid = () => Date.now() - Number(localStorage.getItem('lux_dab_ts') || 0) < 30 * 60 * 1000;
+  // lux_dab_lock=1: chiuso a mano con la ✕ → anche con passkey attiva serve il PIN
+  const dabLocked = () => localStorage.getItem('lux_dab_lock') === '1';
   const [dabTick, setDabTick] = useState(0); // ri-render ogni 15s → scade in diretta
   useEffect(() => { const t = setInterval(() => setDabTick(Date.now()), 15000); return () => clearInterval(t); }, []);
-  const dabOk = dabTick >= 0 && dabValid();
-  const apriDab = () => { localStorage.setItem('lux_dab_ts', String(Date.now())); setDabTick(Date.now()); setFFisc('pendenti'); };
+  const dabOk = dabTick >= 0 && dabValid() && !dabLocked();
+  const apriDab = () => {
+    localStorage.setItem('lux_dab_ts', String(Date.now()));
+    localStorage.removeItem('lux_dab_lock');
+    setDabTick(Date.now()); setFFisc('pendenti');
+  };
+  const chiudiDab = () => {
+    localStorage.removeItem('lux_dab_ts');
+    localStorage.setItem('lux_dab_lock', '1');
+    setDabTick(Date.now());
+    if (fFisc === 'pendenti') setFFisc('tutte');
+  };
   const fFiscEff = !dabOk && fFisc === 'pendenti' ? 'emesse' : fFisc;
   const venditeFiltrate = vendite.filter((v: any) =>
     !dabOk ? fiscOk(v) || v.stornata   // senza finestra 30min i "da battere" non esistono
@@ -865,11 +877,11 @@ export default function Vendite() {
           ? <>
               <button className={`pbtn ${fFisc === 'pendenti' ? 'blue' : 'grey'}`} onClick={() => setFFisc('pendenti')}>⏳ da battere{nPendenti ? ` (${nPendenti})` : ''}</button>
               <button className="pbtn red" title="Blocca subito: torna lucchetto"
-                onClick={() => { localStorage.removeItem('lux_dab_ts'); setDabTick(Date.now()); if (fFisc === 'pendenti') setFFisc('tutte'); }}>✕</button>
+                onClick={chiudiDab}>✕</button>
             </>
           : <>
               <button className="pbtn grey" title="Protetto" onClick={() => {
-                if (elev) { apriDab(); return; } // sessione passkey attiva: riapre i 30min senza ridigitare
+                if (elev && !dabLocked()) { apriDab(); return; } // mai chiuso a mano: la sessione riapre i 30min
                 if (lockMsg) { setShowN(v => !v); return; } // secondo click → mostra/nasconde il conteggio
                 setLockMsg('Funzione non disponibile'); setStealthPin('');
                 stealthRef.current?.focus(); // input già nel DOM: il primo tasto si perde mai
