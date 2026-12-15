@@ -77,6 +77,40 @@ router.post('/buono', requireAuth, async (req, res) => {
   res.status(201).json(job);
 });
 
+// POST /api/printer/annullo — staff (passkey): accoda il VOID fiscale sulla RT:
+// annulla uno scontrino emesso per errore (reso totale del documento).
+// Serve numero scontrino + numero chiusura Z dello stesso giorno: li leggiamo
+// da rifFiscale (zNum salvato dall'agente) o li passa l'utente a mano.
+router.post('/annullo', requireElevated, async (req, res) => {
+  const sale = await Sale.findById(req.body?.saleId);
+  if (!sale) return res.status(404).json({ message: 'Vendita non trovata' });
+  const docNum = sale.rifFiscale?.numero;
+  if (!docNum || sale.rifFiscale?.stato !== 'emesso')
+    return res.status(400).json({ message: 'Nessuno scontrino fiscale emesso da annullare' });
+  const zNum = String(req.body?.zNum || sale.rifFiscale?.zNum || '').trim();
+  if (!zNum) return res.status(400).json({ message: 'Serve il numero della chiusura Z di quel giorno (lo leggi sullo scontrino o sul rapporto Z)' });
+  const iso = sale.rifFiscale?.data || new Date().toISOString().slice(0, 10);
+  const docDate = iso.slice(8, 10) + iso.slice(5, 7) + iso.slice(0, 4); // ggmmyyyy
+  if (req.body?.zNum && req.body.zNum !== sale.rifFiscale?.zNum) {
+    sale.rifFiscale = { ...sale.rifFiscale, zNum } as any;
+    await sale.save().catch(() => {});
+  }
+  const esiste = await PrintJob.findOne({ tipo: 'annullo', 'void.docNum': docNum, 'void.docDate': docDate, stato: { $in: ['coda', 'inviato'] } });
+  if (esiste) return res.json(esiste);
+  const job = await PrintJob.create({
+    tipo: 'annullo', sale: sale._id, numeroVendita: sale.numero, righe: [], totaleCent: 0, metodo: 'contanti',
+    void: { docNum, zNum, docDate, matricola: '99IEB002430' },
+  });
+  res.status(201).json(job);
+});
+
+// POST /api/printer/svuota — staff (passkey): cancella TUTTI i job in coda/inviato
+// in un colpo solo (es. raffica di scontrini vecchi accodati per errore).
+router.post('/svuota', requireElevated, async (_req, res) => {
+  const r = await PrintJob.updateMany({ stato: { $in: ['coda', 'inviato'] } }, { $set: { stato: 'annullato', errore: 'coda svuotata a mano' } });
+  res.json({ annullati: r.modifiedCount });
+});
+
 // GET /api/printer/jobs — staff: job attivi (sempre, di qualsiasi data) +
 // ultimi chiusi — così un job in coda/errore di ieri non sparisce dalla vista.
 router.get('/jobs', requireAuth, async (_req, res) => {
@@ -147,14 +181,17 @@ router.get('/next', agente, async (_req, res) => {
 // POST /api/printer/:id/report — agente: esito stampa.
 // ok → marca "stampato" e annota automaticamente il riferimento fiscale sulla vendita.
 router.post('/:id/report', agente, async (req, res) => {
-  const { ok, numero, errore } = req.body || {};
+  const { ok, numero, z, errore } = req.body || {};
   const j = await PrintJob.findById(req.params.id);
   if (!j) return res.status(404).json({ message: 'Job non trovato' });
   if (ok) {
     j.stato = 'stampato';
     j.numeroScontrino = numero || '';
-    if (j.sale) await Sale.findByIdAndUpdate(j.sale, {
-      rifFiscale: { numero: numero || 'auto', data: new Date().toISOString().slice(0, 10), matricola: '99IEB002430', stato: 'emesso' },
+    if (j.sale && j.tipo === 'scontrino') await Sale.findByIdAndUpdate(j.sale, {
+      rifFiscale: { numero: numero || 'auto', data: new Date().toISOString().slice(0, 10), matricola: '99IEB002430', zNum: String(z || ''), stato: 'emesso' },
+    }).catch(() => {});
+    if (j.sale && j.tipo === 'annullo') await Sale.findByIdAndUpdate(j.sale, {
+      'rifFiscale.stato': 'annullato', stornata: true, stornataIl: new Date(), motivoStorno: 'VOID fiscale su RT',
     }).catch(() => {});
   } else {
     j.stato = (j.tentativi || 0) >= 5 ? 'errore' : 'coda';

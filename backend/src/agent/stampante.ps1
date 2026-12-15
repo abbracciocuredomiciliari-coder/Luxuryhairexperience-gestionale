@@ -134,6 +134,31 @@ while ($true) {
         Start-Sleep -Seconds 4
         continue
       }
+      if ($j.tipo -eq 'annullo') {
+        # VOID fiscale: annulla uno scontrino emesso per errore. Epson FP-81 II RT:
+        # printRecMessage messageType="4" con "VOID <z> <doc> <ggmmaaaa> <matricola>".
+        $v = $j.void
+        $vm = 'VOID ' + $v.zNum + ' ' + $v.docNum + ' ' + $v.docDate + ' ' + $v.matricola
+        Write-Log "VOID fiscale scontrino n.$($v.docNum) (chiusura Z $($v.zNum) del $($v.docDate))"
+        $xml = '<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><printerFiscalReceipt><beginFiscalReceipt operator="1"/>'
+          + '<printRecMessage messageType="4" index="1" operator="1" message="' + $vm + '"/>'
+          + '<endFiscalReceipt operator="1"/></printerFiscalReceipt></s:Body></s:Envelope>'
+        try {
+          Invoke-Printer $xml "VOID scontrino n.$($v.docNum)" | Out-Null
+          Invoke-RestMethod -Uri "$SERVER/api/printer/$($j._id)/report" -Method Post -Headers $headers `
+            -ContentType 'application/json' -Body (@{ ok = $true; numero = $v.docNum } | ConvertTo-Json) | Out-Null
+          Write-Log "VOID scontrino n.$($v.docNum) ESEGUITO" 'Green'
+        } catch {
+          $err = $_.Exception.Message
+          try {
+            Invoke-RestMethod -Uri "$SERVER/api/printer/$($j._id)/report" -Method Post -Headers $headers `
+              -ContentType 'application/json' -Body (@{ ok = $false; errore = $err } | ConvertTo-Json) | Out-Null
+          } catch { Write-Log "Impossibile segnalare l'errore al server: $($_.Exception.Message)" 'Yellow' }
+          Write-Log "Errore VOID n.$($v.docNum): $err" 'Red'
+        }
+        Start-Sleep -Seconds 4
+        continue
+      }
       Write-Log "Vendita n.$($j.numeroVendita): preparo XML ($($j.righe.Count) righe, EUR $('{0:F2}' -f ($j.totaleCent/100)))"
       $rows = ''
       foreach ($x in $j.righe) {
@@ -151,10 +176,11 @@ while ($true) {
       $xml = '<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><printerFiscalReceipt><beginFiscalReceipt operator="1"/>' + $rows + $pay + '<endFiscalReceipt operator="1"/></printerFiscalReceipt></s:Body></s:Envelope>'
       try {
         $body = Invoke-Printer $xml "stampa scontrino vendita n.$($j.numeroVendita)"
-        $num = ''
-        if ($body -match '(?:zReportNumber|receiptNumber|fiscalReceiptNumber)="(\d+)"') { $num = $Matches[1] }
+        $num = ''; $zn = ''
+        if ($body -match '(?:receiptNumber|fiscalReceiptNumber|zReportNumber)="(\d+)"') { $num = $Matches[1] }
+        if ($body -match 'zReportNumber="(\d+)"') { $zn = $Matches[1] }
         Invoke-RestMethod -Uri "$SERVER/api/printer/$($j._id)/report" -Method Post -Headers $headers `
-          -ContentType 'application/json' -Body (@{ ok = $true; numero = $num } | ConvertTo-Json) | Out-Null
+          -ContentType 'application/json' -Body (@{ ok = $true; numero = $num; z = $zn } | ConvertTo-Json) | Out-Null
         Write-Log "Scontrino vendita n.$($j.numeroVendita) STAMPATO (EUR $('{0:F2}' -f ($j.totaleCent/100)))" 'Green'
       } catch {
         $err = $_.Exception.Message

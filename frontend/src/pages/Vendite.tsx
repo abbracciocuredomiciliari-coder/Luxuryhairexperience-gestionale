@@ -283,11 +283,33 @@ export default function Vendite() {
   // Dopo lo sblocco con passkey ricarica anche il pannello utile
   useEffect(() => { if (elev) carica(); }, [elev]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // VOID fiscale: la RT stampa l'annullamento totale di uno scontrino emesso.
+  // Serve numero scontrino + numero della chiusura Z di quel giorno
+  // (salvato da solo sulle stampe nuove, altrimenti lo chiede).
+  const annullaRT = (v: any) => chiedi(async () => {
+    let zNum = String(v.rifFiscale?.zNum || '').trim();
+    if (!zNum) {
+      zNum = (window.prompt(`Annullamento fiscale scontrino n. ${v.rifFiscale?.numero}.\n\nServe il numero della CHIUSURA Z di quel giorno — lo leggi sullo scontrino stesso (riga "Rif. Z") o sul rapporto Z:`, '') || '').trim();
+      if (!zNum) return;
+    }
+    if (!window.confirm(`La RT stamperà il VOID dello scontrino n. ${v.rifFiscale?.numero} — annullo TOTALE del documento fiscale.\n\nATTENZIONE: funziona solo se la giornata di quello scontrino NON è ancora stata chiusa (Z). Se era già chiusa, il reso va fatto dal tastierino della RT.\n\nProcedere?`)) return;
+    try {
+      await api.post('/printer/annullo', { saleId: v._id, zNum });
+      setMsg(`VOID dello scontrino n. ${v.rifFiscale?.numero} in coda — la RT stampa l'annullo fra pochi secondi`);
+      ricaricaJobs(); carica();
+    } catch (e: any) { setErr(e?.response?.data?.message || 'Errore annullo fiscale'); }
+  });
+
   const storna = async (v: any) => {
     const motivo = window.prompt(`Motivo storno vendita n. ${v.numero}:`);
     if (motivo === null) return;
-    try { await api.post(`/sales/${v._id}/storno`, { motivo }); carica(); }
-    catch (e: any) { setErr(e?.response?.data?.message || 'Errore storno'); }
+    try {
+      await api.post(`/sales/${v._id}/storno`, { motivo });
+      carica();
+      // Storno interno fatto — se lo scontrino fiscale era uscito, offri subito il VOID sulla RT
+      if (v.rifFiscale?.numero && v.rifFiscale?.stato === 'emesso')
+        annullaRT(v);
+    } catch (e: any) { setErr(e?.response?.data?.message || 'Errore storno'); }
   };
 
   // Reso/cambio di una sola riga: rientra in giacenza e poi si sceglie
@@ -507,6 +529,17 @@ export default function Vendite() {
       ricaricaJobs();
     } catch (e: any) { setErr(e?.response?.data?.message || 'Errore'); }
   };
+  const codaJobs = (jobs || []).filter((j: any) => ['coda', 'inviato'].includes(j.stato));
+  // Svuota la coda in un colpo solo: cancella TUTTI gli scontrini in attesa
+  const svuotaCoda = () => chiedi(async () => {
+    if (!codaJobs.length) return setMsg('La coda RT è già vuota');
+    if (!window.confirm(`Annullare TUTTI i ${codaJobs.length} scontrini in coda? Nessuno verrà stampato.`)) return;
+    try {
+      const { data } = await api.post('/printer/svuota');
+      setMsg(`Coda svuotata: ${data.annullati} scontrini annullati — niente partirà più in stampa`);
+      ricaricaJobs();
+    } catch (e: any) { setErr(e?.response?.data?.message || 'Errore'); }
+  });
 
   return (
     <div className="fade-in">
@@ -519,6 +552,9 @@ export default function Vendite() {
           {elev
             ? <button className="btn alt" onClick={apriBuoni}>🎟 Buoni cambio</button>
             : <button className="btn alt" onClick={() => chiedi(apriBuoni)}>🔒 Buoni</button>}
+          {codaJobs.length > 0 &&
+            <button className="pbtn red" style={{ padding: '9px 13px', fontSize: '13px' }} onClick={svuotaCoda}
+              title="Annulla TUTTI gli scontrini in attesa — nessuno verrà stampato">🧹 Svuota coda ({codaJobs.length})</button>}
           <button className="btn alt" onClick={() => setShowStorico(v => !v)}>{showStorico ? '▾ Chiudi storico' : '☰ Storico vendite'}</button>
           <button className="btn" onClick={() => setForm(v => !v)}>＋ Nuova vendita</button>
         </div>
@@ -791,29 +827,33 @@ export default function Vendite() {
               )).reduce((p: any[], c: any, i: number) => i ? [...p, ', ', c] : [c], [])}</td>
               <td>{v.metodo}{v.buonoUsato?.importoCent ? ` + buono` : ''}</td>
               <td>{v.stornata ? <span className="tag off">stornata</span>
-                : v.rifFiscale?.numero ? <span className="tag">RT {v.rifFiscale.numero}</span>
+                : v.rifFiscale?.numero ? <span className="tag" style={v.rifFiscale.stato === 'annullato' ? { background: '#fde8e8', color: '#c0392b' } : undefined}>
+                    RT {v.rifFiscale.numero}{v.rifFiscale.stato === 'annullato' ? ' ⛔ annullato' : ''}</span>
                 : (() => {
                   const j = jobDi(v);
-                  if (!j) return <button className="linkbtn" onClick={() => rifFiscale(v)}>annota RT</button>;
+                  if (!j) return <button className="pbtn grey" onClick={() => rifFiscale(v)}>annota RT</button>;
                   if (j.stato === 'annullato') return <>
                     <span className="tag off">RT tolto</span>{' '}
-                    <button className="linkbtn" onClick={() => rifFiscale(v)}>annota RT</button>{' '}
-                    <button className="linkbtn" onClick={() => stampaOra(j)} title="Rimetti in coda alla stampante">↺</button>
+                    <button className="pbtn grey" onClick={() => rifFiscale(v)}>annota RT</button>
+                    <button className="pbtn green" onClick={() => stampaOra(j)} title="Rimetti in coda alla stampante">↺ stampa</button>
                   </>;
                   return <>
                     <span className="tag" style={{ background: '#fdf3d7', color: '#8a6d1a' }}>
-                      {j.stato === 'errore' ? '⚠ errore RT' : j.stato === 'inviato' ? '🖨 in stampa…' : '⏳ in coda RT'}</span>{' '}
-                    <button className="linkbtn" onClick={() => stampaOra(j)}>{j.stato === 'errore' ? '🖨 riprova' : '🖨 stampa ora'}</button>
-                    <button className="linkbtn neg" onClick={() => togliCoda(j)} title="Togli dalla coda — battilo sul tastierino della RT">✕ togli</button>
+                      {j.stato === 'errore' ? '⚠ errore RT' : j.stato === 'inviato' ? '🖨 in stampa…' : '⏳ in coda RT'}</span>
+                    <button className="pbtn green" onClick={() => stampaOra(j)}>{j.stato === 'errore' ? '🖨 riprova' : '🖨 stampa ora'}</button>
+                    <button className="pbtn red" onClick={() => togliCoda(j)} title="Togli dalla coda — battilo sul tastierino della RT">✕ togli</button>
                     {j.stato === 'errore' && j.errore && <div className="muted" style={{ fontSize: 10, maxWidth: 220 }}>{j.errore.slice(0, 80)}</div>}
                   </>;
                 })()}</td>
               <td className="r">{euro(v.totaleCent)}</td>
               {elev && <td className="r">{v.utileCent ? euro(v.utileCent) : '—'}</td>}
               <td className="nowrap">{!v.stornata && <>
-                <button className="linkbtn" onClick={() => setCortV(v)} title="Anteprima e stampa dello scontrino di cortesia NON fiscale (codice LHX per il cambio)">🎁 cortesia</button>
-                <button className="linkbtn" onClick={() => chiedi(() => setResoV(v))}>{elev ? '⇄ reso/cambio' : '🔒 reso/cambio'}</button>
-                <button className="linkbtn neg" onClick={() => chiedi(() => storna(v))}>{elev ? '✕ storno totale' : '🔒 storno totale'}</button>
+                <button className="pbtn gold" onClick={() => setCortV(v)} title="Anteprima e stampa dello scontrino di cortesia NON fiscale (codice LHX per il cambio)">🎁 cortesia</button>
+                <button className="pbtn blue" onClick={() => chiedi(() => setResoV(v))}>{elev ? '⇄ reso/cambio' : '🔒 reso/cambio'}</button>
+                <button className="pbtn red" onClick={() => chiedi(() => storna(v))}>{elev ? '✕ storno' : '🔒 storno'}</button>
+                {v.rifFiscale?.stato === 'emesso' &&
+                  <button className="pbtn red" style={{ outline: '2px solid #7b241c' }} onClick={() => annullaRT(v)}
+                    title="VOID fiscale: la RT stampa l'annullamento totale di questo scontrino (solo se il giorno non è chiuso)">⛔ VOID</button>}
               </>}</td>
             </tr>
           ))}

@@ -361,6 +361,19 @@ a.servizio-card:hover { border-color: var(--forest); }
 }
 .linkbtn.neg { color: var(--danger); }
 
+/* Pulsanti in stile registratore di cassa: pieni, colorati, grandi */
+.pbtn {
+  display: inline-block; border: none; border-radius: 8px; padding: 7px 10px;
+  margin: 1px 3px 1px 0; font-family: inherit; font-size: 11.5px; font-weight: 800;
+  cursor: pointer; line-height: 1.15; box-shadow: 0 1px 0 rgba(0,0,0,.18);
+}
+.pbtn:active { transform: translateY(1px); box-shadow: none; }
+.pbtn.gold  { background: #f0c75e; color: #4a3400; }
+.pbtn.blue  { background: #3268e8; color: #fff; }
+.pbtn.red   { background: #c0392b; color: #fff; }
+.pbtn.green { background: #2e7d32; color: #fff; }
+.pbtn.grey  { background: #e8e4da; color: #4a4a4a; }
+
 .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin-bottom: 16px; }
 .kpi { background: white; border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
 .kpi span { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; }

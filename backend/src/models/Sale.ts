@@ -40,7 +40,8 @@ const saleSchema = new mongoose.Schema({
     numero: { type: String, default: '' },
     data: { type: String, default: '' },
     matricola: { type: String, default: '' },
-    stato: { type: String, enum: ['non_emesso', 'emesso', 'errore'], default: 'non_emesso' },
+    zNum: { type: String, default: '' },               // chiusura Z dello scontrino (serve per il VOID)
+    stato: { type: String, enum: ['non_emesso', 'emesso', 'errore', 'annullato'], default: 'non_emesso' },
   },
   stornata: { type: Boolean, default: false },
   stornataIl: { type: Date },

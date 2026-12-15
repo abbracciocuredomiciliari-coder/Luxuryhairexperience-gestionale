@@ -312,10 +312,16 @@ router.post('/:id/storno-riga', requireElevated, async (req, res) => {
 
 // PATCH /api/sales/:id/fiscale — associa riferimento documento RT emesso esternamente
 router.patch('/:id/fiscale', async (req, res) => {
-  const { numero, data, matricola, stato } = req.body || {};
+  const { numero, data, matricola, stato, zNum } = req.body || {};
   const sale = await Sale.findById(req.params.id);
   if (!sale) return res.status(404).json({ message: 'Vendita non trovata' });
-  sale.rifFiscale = { numero: numero || '', data: data || '', matricola: matricola || '', stato: stato || 'emesso' };
+  sale.rifFiscale = {
+    numero: numero ?? sale.rifFiscale?.numero ?? '',
+    data: data ?? sale.rifFiscale?.data ?? '',
+    matricola: matricola ?? sale.rifFiscale?.matricola ?? '',
+    zNum: zNum ?? sale.rifFiscale?.zNum ?? '',
+    stato: stato ?? sale.rifFiscale?.stato ?? 'emesso',
+  } as any;
   await sale.save();
   res.json(sale);
 });
