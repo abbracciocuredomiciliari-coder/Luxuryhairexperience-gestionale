@@ -225,7 +225,9 @@ export default function Cassa() {
       {tab === 'chiusura' && (
         <div className="mPanel">
           <h3>Chiusura di giornata — {new Date(giorno + 'T12:00:00').toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' })}</h3>
-          {giornata?.chiusura ? (
+          {!cassaOk ? (
+            <p className="muted">Contenuto riservato — importi e metodi della chiusura si vedono solo con la cassa completa (🔒 in alto → passkey invisibile + Invio).</p>
+          ) : giornata?.chiusura ? (
             <>
               <p className="muted">Giornata già chiusa{giornata.chiusura.chiusaDa ? ` da ${giornata.chiusura.chiusaDa}` : ''}.</p>
               <table className="tbl">
@@ -273,6 +275,9 @@ export default function Cassa() {
       )}
 
       {tab === 'storico' && (
+        !cassaOk ? (
+          <p className="muted">Contenuto riservato — lo storico chiusure e i report si vedono solo con la cassa completa (🔒 in alto → passkey invisibile + Invio).</p>
+        ) : (
         <>
         <table className="tbl">
           <thead><tr><th>Giorno</th><th className="r">Entrate</th><th className="r">Uscite</th><th>Differenze</th></tr></thead>
@@ -363,6 +368,7 @@ export default function Cassa() {
           ) : <p className="muted">Report protetto da passkey — sblocca per vederlo.</p>}
         </div>
         </>
+        )
       )}
     </div>
   );
