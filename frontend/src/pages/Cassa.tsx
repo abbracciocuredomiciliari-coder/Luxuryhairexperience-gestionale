@@ -122,7 +122,11 @@ export default function Cassa() {
             <button className={tab === 'storico' ? 'on' : ''} onClick={() => setTab('storico')}>Storico chiusure</button>
           </div>
           {cassaOk
-            ? <span className="tag" style={{ background: '#eef2ea', color: '#5c6e62' }} title="Cassa completa — tutti gli incassi, anche senza scontrino (30 min)">🔓 completa</span>
+            ? <span className="row" style={{ gap: 4 }}>
+                <span className="tag" style={{ background: '#eef2ea', color: '#5c6e62' }} title="Cassa completa — tutti gli incassi, anche senza scontrino (30 min)">🔓 completa</span>
+                <button className="pbtn red" title="Blocca subito: torna la vista solo scontrini emessi"
+                  onClick={() => { localStorage.removeItem('lux_cassa_ts'); setCassaTick(Date.now()); }}>✕</button>
+              </span>
             : <>
                 <button className="pbtn grey" title="Protetto" onClick={() => {
                   if (cassaMsg) { setCassaShowN(v => !v); return; } // 2° click → mostra/nasconde il numero

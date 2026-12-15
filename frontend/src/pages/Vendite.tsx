@@ -862,7 +862,11 @@ export default function Vendite() {
           <button key={k} className={`pbtn ${fFisc === k ? 'blue' : 'grey'}`} onClick={() => setFFisc(k)}>{lbl}</button>
         ))}
         {dabOk
-          ? <button className={`pbtn ${fFisc === 'pendenti' ? 'blue' : 'grey'}`} onClick={() => setFFisc('pendenti')}>⏳ da battere{nPendenti ? ` (${nPendenti})` : ''}</button>
+          ? <>
+              <button className={`pbtn ${fFisc === 'pendenti' ? 'blue' : 'grey'}`} onClick={() => setFFisc('pendenti')}>⏳ da battere{nPendenti ? ` (${nPendenti})` : ''}</button>
+              <button className="pbtn red" title="Blocca subito: torna lucchetto"
+                onClick={() => { localStorage.removeItem('lux_dab_ts'); setDabTick(Date.now()); if (fFisc === 'pendenti') setFFisc('tutte'); }}>✕</button>
+            </>
           : <>
               <button className="pbtn grey" title="Protetto" onClick={() => {
                 if (elev) { apriDab(); return; } // sessione passkey attiva: riapre i 30min senza ridigitare

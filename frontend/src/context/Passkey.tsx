@@ -66,7 +66,13 @@ export function PasskeyProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  const lock = useCallback(() => { localStorage.removeItem('lux_elev'); setElev(false); }, []);
+  const lock = useCallback(() => {
+    localStorage.removeItem('lux_elev');
+    // Il Blocca chiude anche le finestre separate "da battere" e "cassa completa"
+    localStorage.removeItem('lux_dab_ts');
+    localStorage.removeItem('lux_cassa_ts');
+    setElev(false);
+  }, []);
   const chiudi = useCallback(() => { pending.current.cb = undefined; setModal(false); setErr(''); }, []);
 
   return (
