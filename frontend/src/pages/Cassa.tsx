@@ -19,6 +19,25 @@ export default function Cassa() {
   const { chiedi } = usePasskey();
   const [rtJob, setRtJob] = useState<any | null>(null);
 
+  // Report storico: split parrucchiere/abbigliamento + incassato per operatore
+  const [repPer, setRepPer] = useState<'oggi' | 'settimana' | 'mese' | 'custom'>('oggi');
+  const [repDa, setRepDa] = useState(dstr(new Date()));
+  const [repA, setRepA] = useState(dstr(new Date()));
+  const [rep, setRep] = useState<any | null>(null);
+  const [repOp, setRepOp] = useState('');
+
+  const caricaReport = async () => {
+    const now = new Date();
+    let from = repDa, to = repA;
+    if (repPer === 'oggi') { from = to = dstr(now); }
+    else if (repPer === 'settimana') {
+      const d = new Date(now); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); from = dstr(d); to = dstr(now);
+    } else if (repPer === 'mese') { from = dstr(new Date(now.getFullYear(), now.getMonth(), 1)); to = dstr(now); }
+    try { setRep((await api.get('/sales/report/periodo', { params: { from, to } })).data); }
+    catch { setRep(null); }
+  };
+  useEffect(() => { if (tab === 'storico') caricaReport(); }, [tab, repPer, repDa, repA]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const carica = () => {
     api.get('/cash/movimenti', { params: { from: giorno, to: giorno } }).then(r => setMovs(r.data || []));
     api.get(`/cash/giornata/${giorno}`).then(r => setGiornata(r.data));
@@ -194,6 +213,7 @@ export default function Cassa() {
       )}
 
       {tab === 'storico' && (
+        <>
         <table className="tbl">
           <thead><tr><th>Giorno</th><th className="r">Entrate</th><th className="r">Uscite</th><th>Differenze</th></tr></thead>
           <tbody>
@@ -203,7 +223,86 @@ export default function Cassa() {
             ))}
             {!chiusure.length && <tr><td colSpan={4} className="muted">Nessuna chiusura registrata.</td></tr>}
           </tbody>
+          {chiusure.length > 0 && (
+            <tfoot>
+              <tr style={{ fontWeight: 800, borderTop: '2px solid var(--forest)' }}>
+                <td>TOTALE {chiusure.length} giornate</td>
+                <td className="r">{euro(chiusure.reduce((s, c) => s + (c.entrateCent || 0), 0))}</td>
+                <td className="r">{euro(chiusure.reduce((s, c) => s + (c.usciteCent || 0), 0))}</td>
+                <td className="r">Saldo: {euro(chiusure.reduce((s, c) => s + (c.entrateCent - c.usciteCent || 0), 0))}</td>
+              </tr>
+            </tfoot>
+          )}
         </table>
+        {/* Totali per metodo su tutte le chiusure */}
+        {chiusure.length > 0 && (
+          <table className="tbl" style={{ maxWidth: 560, marginTop: 8 }}>
+            <thead><tr><th>Metodo</th><th className="r">Atteso</th><th className="r">Verificato</th><th className="r">Differenza</th></tr></thead>
+            <tbody>
+              {METODI.map(m => {
+                const rows = chiusure.flatMap(c => (c.perMetodo || []).filter((p: any) => p.metodo === m));
+                if (!rows.length) return null;
+                const att = rows.reduce((s, p) => s + (p.attesoCent || 0), 0);
+                const ver = rows.reduce((s, p) => s + (p.verificatoCent || 0), 0);
+                return <tr key={m}><td>{m}</td><td className="r">{euro(att)}</td><td className="r">{euro(ver)}</td>
+                  <td className={`r ${ver - att !== 0 ? 'neg' : ''}`}>{ver - att ? euro(ver - att) : '—'}</td></tr>;
+              })}
+            </tbody>
+          </table>
+        )}
+
+        {/* Report venduto: reparto + operatore, filtrato per periodo */}
+        <div className="mPanel" style={{ marginTop: 20 }}>
+          <div className="row between wrap" style={{ gap: 8, alignItems: 'center' }}>
+            <h3 style={{ margin: 0 }}>📊 Venduto nel periodo — reparti e operatori</h3>
+            <div className="row wrap" style={{ gap: 6 }}>
+              {([['oggi', '📅 Oggi'], ['settimana', '🗓 Settimana'], ['mese', '📆 Mese'], ['custom', '🔎 Periodo']] as const).map(([k, lbl]) => (
+                <button key={k} className={`pbtn ${repPer === k ? 'blue' : 'grey'}`} onClick={() => setRepPer(k)}>{lbl}</button>
+              ))}
+              {repPer === 'custom' && <>
+                <input type="date" className="datepick" value={repDa} onChange={e => setRepDa(e.target.value)} />
+                <input type="date" className="datepick" value={repA} onChange={e => setRepA(e.target.value)} />
+              </>}
+            </div>
+          </div>
+          {rep ? (
+            <>
+              <div className="kpis" style={{ marginTop: 12 }}>
+                <div className="kpi"><span>💇 Parrucchiere (servizi)</span><b>{euro(rep.parrucchiereCent)}</b></div>
+                <div className="kpi"><span>👗 Articoli / abbigliamento</span><b>{euro(rep.abbigliamentoCent)}</b></div>
+                <div className="kpi ok"><span>Totale venduto</span><b>{euro(rep.totaleCent)}</b></div>
+              </div>
+              <div className="row between wrap" style={{ gap: 8, alignItems: 'center', marginTop: 8 }}>
+                <b>Incassato per operatore</b>
+                <select value={repOp} onChange={e => setRepOp(e.target.value)} style={{ padding: '7px 10px', borderRadius: 8, border: '1.5px solid var(--line)' }}>
+                  <option value="">Tutti</option>
+                  {rep.operatori.map((o: any) => <option key={o.nome} value={o.nome}>{o.nome}</option>)}
+                </select>
+              </div>
+              <table className="tbl" style={{ marginTop: 6 }}>
+                <thead><tr><th>Operatore</th><th className="r">Prestazioni</th><th className="r">Incassato</th></tr></thead>
+                <tbody>
+                  {rep.operatori.filter((o: any) => !repOp || o.nome === repOp).map((o: any) => (
+                    <tr key={o.nome}><td><b>{o.nome}</b></td><td className="r">{o.prestazioni}</td><td className="r">{euro(o.totaleCent)}</td></tr>
+                  ))}
+                  {!rep.operatori.filter((o: any) => !repOp || o.nome === repOp).length &&
+                    <tr><td colSpan={3} className="muted">Nessuna prestazione con operatore registrato nel periodo.</td></tr>}
+                  {rep.operatori.length > 0 && !repOp && (
+                    <tr style={{ fontWeight: 800, borderTop: '2px solid var(--forest)' }}>
+                      <td>TOTALE</td>
+                      <td className="r">{rep.operatori.reduce((s: number, o: any) => s + o.prestazioni, 0)}</td>
+                      <td className="r">{euro(rep.operatori.reduce((s: number, o: any) => s + o.totaleCent, 0))}</td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+              <p className="muted small" style={{ marginTop: 6 }}>
+                L'operatore compare quando è stato indicato (tastierino cassa libera o appuntamento assegnato). Le vendite senza operatore non entrano in questa tabella ma restano nel totale reparti.
+              </p>
+            </>
+          ) : <p className="muted">Report protetto da passkey — sblocca per vederlo.</p>}
+        </div>
+        </>
       )}
     </div>
   );

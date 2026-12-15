@@ -5,6 +5,7 @@ import Product from '../models/Product';
 import Order from '../models/Order';
 import CashMovement from '../models/CashMovement';
 import Buono from '../models/Buono';
+import Appointment from '../models/Appointment';
 import { requireAuth, requireElevated } from '../middleware/auth';
 
 const nuovoCodiceBuono = () => `LUX-BUONO-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
@@ -112,6 +113,50 @@ async function scaricaRighe(righe: any[]) {
 }
 
 // GET /api/sales/buono/:codice — quanto resta su un buono (cassa, serve a tutti)
+// GET /api/sales/report/periodo?from&to — ripartizione del venduto:
+// parrucchiere (servizi/prestazioni) vs abbigliamento (articoli boutique)
+// + incassato per operatore (righe libere e appuntamenti). Passkey.
+router.get('/report/periodo', requireElevated, async (req, res) => {
+  const { from, to } = req.query;
+  const q: any = { stornata: false };
+  if (from || to) {
+    q.createdAt = {};
+    if (from) q.createdAt.$gte = new Date(`${from}T00:00:00`);
+    if (to) q.createdAt.$lte = new Date(`${to}T23:59:59.999`);
+  }
+  const sales = await Sale.find(q).lean();
+  // Nome operatore delle righe legate a un appuntamento
+  const appIds = sales.flatMap((s: any) =>
+    s.righe.filter((r: any) => r.tipo === 'appuntamento' && r.rifId).map((r: any) => r.rifId));
+  const apps = await Appointment.find({ _id: { $in: appIds } }).populate('operator', 'nome').lean();
+  const appMap = new Map(apps.map((a: any) => [String(a._id), a]));
+
+  let parrucchiereCent = 0, abbigliamentoCent = 0;
+  const perOp: Record<string, { nome: string; totaleCent: number; prestazioni: number }> = {};
+  const addOp = (nome: string, cent: number) => {
+    const key = nome.trim().toLowerCase();
+    if (!key) return;
+    if (!perOp[key]) perOp[key] = { nome: nome.trim(), totaleCent: 0, prestazioni: 0 };
+    perOp[key].totaleCent += cent;
+    perOp[key].prestazioni += 1;
+  };
+  for (const s of sales) {
+    for (const r of s.righe as any[]) {
+      if (r.stornata) continue;
+      const lordo = r.prezzoCent * r.quantita;
+      const isArticolo = r.tipo === 'prodotto' || (r.tipo === 'libera' && r.prodottoParrucchiere);
+      if (isArticolo) abbigliamentoCent += lordo; else parrucchiereCent += lordo;
+      const app = r.tipo === 'appuntamento' && r.rifId ? appMap.get(String(r.rifId)) as any : null;
+      const op = r.operatore || app?.operator?.nome || app?.operatore || '';
+      if (op) addOp(op, lordo);
+    }
+  }
+  res.json({
+    parrucchiereCent, abbigliamentoCent, totaleCent: parrucchiereCent + abbigliamentoCent,
+    operatori: Object.values(perOp).sort((a, b) => b.totaleCent - a.totaleCent),
+  });
+});
+
 router.get('/buono/:codice', async (req, res) => {
   const b = await Buono.findOne({ codice: String(req.params.codice).toUpperCase().trim() });
   if (!b) return res.status(404).json({ message: 'Buono non trovato' });
