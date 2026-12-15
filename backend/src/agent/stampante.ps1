@@ -85,25 +85,25 @@ while ($true) {
           foreach ($ln in $j.linee) {
             $t = ([string]$ln -replace '[<>&"'']', ' ' -replace '[^\x20-\x7E]', '?')
             if ($t.Length -gt 40) { $t = $t.Substring(0, 40) }
-            $rows += '<printNonFiscalNormal operator="1" data="' + $t + '"/>'
+            $rows += '<printNormal operator="1" font="1" data="' + $t + '"/>'
           }
         } else {
-          $rows = '<printNonFiscalNormal operator="1" data="SCONTRINO DI CORTESIA"/>' +
-            '<printNonFiscalNormal operator="1" data="documento NON fiscale"/>' +
-            '<printNonFiscalNormal operator="1" data="LUXURY HAIR EXPERIENCE"/>' +
-            '<printNonFiscalNormal operator="1" data="------------------------------"/>'
+          $rows = '<printNormal operator="1" font="1" data="SCONTRINO DI CORTESIA"/>' +
+            '<printNormal operator="1" font="1" data="documento NON fiscale"/>' +
+            '<printNormal operator="1" font="1" data="LUXURY HAIR EXPERIENCE"/>' +
+            '<printNormal operator="1" font="1" data="------------------------------"/>'
           foreach ($x in $j.righe) {
             $desc = ([string]$x.descrizione -replace '[<>&"'']', ' ' -replace '[^\x20-\x7E]', '?')
             if ($desc.Length -gt 34) { $desc = $desc.Substring(0, 34) }
-            $rows += '<printNonFiscalNormal operator="1" data="' + $x.quantita + 'x ' + $desc + '"/>'
+            $rows += '<printNormal operator="1" font="1" data="' + $x.quantita + 'x ' + $desc + '"/>'
           }
-          $rows += '<printNonFiscalNormal operator="1" data="------------------------------"/>' +
-            '<printNonFiscalNormal operator="1" data="Per resi e cambi porta questo"/>' +
-            '<printNonFiscalNormal operator="1" data="scontrino - codice ' + $code + '"/>'
+          $rows += '<printNormal operator="1" font="1" data="------------------------------"/>' +
+            '<printNormal operator="1" font="1" data="Per resi e cambi porta questo"/>' +
+            '<printNormal operator="1" font="1" data="scontrino - codice ' + $code + '"/>'
         }
         $xml = '<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><printerNonFiscal><beginNonFiscal operator="1"/>' +
           $rows +
-          '<printBarCode operator="1" code="' + $code + '" type="CODE128" position="1" width="2" height="48" hri="2"/>' +
+          '<printBarCode operator="1" position="901" width="2" height="64" hRIPosition="1" hRIFont="A" codeType="CODE128" code="{B' + $code + '"/>' +
           '<endNonFiscal operator="1"/></printerNonFiscal></s:Body></s:Envelope>'
         try {
           $body = Invoke-Printer $xml "documento $($j.tipo) $code"
