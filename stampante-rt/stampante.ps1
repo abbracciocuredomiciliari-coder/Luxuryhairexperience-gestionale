@@ -79,6 +79,28 @@ if ($args -contains '-Test') {
 Write-Host "Ponte stampante attivo -> $PRINT_URL"
 Write-Host "Lascia questa finestra aperta mentre lavori. Ctrl+C per chiudere."
 
+# TEST_AVVIO=1 in config.txt: ad ogni avvio stampa un tagliandino di prova
+# (saltato se il ponte e' ripartito da meno di 2 minuti — evita duplicati a raffica).
+if ($cfg['TEST_AVVIO'] -eq '1') {
+  $flagTest = Join-Path $PSScriptRoot '.ultimo-test'
+  $faiTest = -not (Test-Path $flagTest) -or ((Get-Date) - (Get-Item $flagTest).LastWriteTime) -gt [TimeSpan]::FromMinutes(2)
+  if ($faiTest) {
+    try {
+      $t = Get-Date -Format 'dd/MM/yyyy HH:mm:ss'
+      $xt = '<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><printerNonFiscal><beginNonFiscal operator="1"/>' +
+        '<printNormal operator="1" font="1" data="------------------------------"/>' +
+        '<printNormal operator="1" font="1" data="   PONTE STAMPANTE ATTIVO"/>' +
+        '<printNormal operator="1" font="1" data="   test avvio ' + $t + '"/>' +
+        '<printNormal operator="1" font="1" data="   documento NON fiscale"/>' +
+        '<printNormal operator="1" font="1" data="------------------------------"/>' +
+        '<endNonFiscal operator="1"/></printerNonFiscal></s:Body></s:Envelope>'
+      Invoke-Printer $xt 'test avvio' | Out-Null
+      Write-Log 'Test di avvio stampato sulla RT' 'Green'
+    } catch { Write-Log "Test avvio fallito: $($_.Exception.Message)" 'Red' }
+    New-Item -Path $flagTest -ItemType File -Force | Out-Null
+  }
+}
+
 $rifiutati = @{}
 while ($true) {
   try {
