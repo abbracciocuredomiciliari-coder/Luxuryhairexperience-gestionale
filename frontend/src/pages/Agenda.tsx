@@ -92,33 +92,58 @@ export default function Agenda() {
     } catch (e: any) { setErr(e?.response?.data?.message || 'Errore creazione cliente'); }
   };
 
-  const crea = async () => {
+  const crea = async (forza = false) => {
     setErr('');
     try {
-      await api.post('/appointments', { ...nuovo, durataMinuti: Number(nuovo.durataMinuti) || undefined });
+      await api.post('/appointments', { ...nuovo, durataMinuti: Number(nuovo.durataMinuti) || undefined, forzaOverlap: forza || undefined });
       setForm(false); setNuovo({ ...nuovo, ora: '', note: '' }); carica();
-    } catch (e: any) { setErr(e?.response?.data?.message || 'Errore creazione'); }
+    } catch (e: any) {
+      const d = e?.response?.data;
+      // Operatore occupato: dal gestionale si può forzare (tempo tecnico di posa)
+      if (d?.conflict && confirm(`${d.message}\n\nInserire comunque in sovrapposizione? (es. colore in posa mentre si fa una piega)`)) return crea(true);
+      setErr(d?.message || 'Errore creazione');
+    }
   };
   const setStato = async (a: any, stato: string) => {
     try { await api.patch(`/appointments/${a._id}/stato`, { stato }); setSel(null); carica(); } catch { /* noop */ }
   };
-  // Riapertura + spostamento di un appuntamento (anche da annullato per errore)
+  // Modifica appuntamento: orario, durata, operatore, note — anche su confermato
   const [move, setMove] = useState(false);
   const [moveData, setMoveData] = useState('');
   const [moveOra, setMoveOra] = useState('');
+  const [moveDur, setMoveDur] = useState('');
+  const [moveOp, setMoveOp] = useState('');
+  const [moveNote, setMoveNote] = useState('');
   const apriMove = (a: any) => {
     const d = new Date(a.data);
     setMoveData(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`);
     setMoveOra(`${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`);
+    setMoveDur(String(Math.round((new Date(a.fine).getTime() - d.getTime()) / 60000)));
+    setMoveOp(String(a.operator?._id || a.operator || ''));
+    setMoveNote(a.note || '');
     setMove(true);
   };
-  const salvaMove = async (a: any) => {
+  const salvaMove = async (a: any, forza = false) => {
     setErr('');
     try {
-      await api.patch(`/appointments/${a._id}`, { data: moveData, ora: moveOra });
+      await api.patch(`/appointments/${a._id}`, {
+        data: moveData, ora: moveOra,
+        durataMinuti: Number(moveDur) > 0 ? Number(moveDur) : undefined,
+        operatorId: moveOp, note: moveNote,
+        forzaOverlap: forza || undefined,
+      });
       setMove(false); setSel(null); carica();
-    } catch (e: any) { setErr(e?.response?.data?.message || 'Errore spostamento'); }
+    } catch (e: any) {
+      const d = e?.response?.data;
+      if (d?.conflict && confirm(`${d.message}\n\nSalvare comunque in sovrapposizione? (tempo tecnico di posa)`)) return salvaMove(a, true);
+      setErr(d?.message || 'Errore modifica');
+    }
   };
+  // Badge ↔ quando due appuntamenti dello stesso operatore si sovrappongono (posa)
+  const sovra = (a: any) => a.operator && appuntamenti.some(b =>
+    b._id !== a._id && !['annullato', 'no_show'].includes(b.stato) &&
+    String(b.operator?._id || b.operator) === String(a.operator?._id || a.operator) &&
+    new Date(b.data) < new Date(a.fine) && new Date(b.fine) > new Date(a.data));
   const nomeOp = (ref: any) => operatori.find(o => String(o._id) === String(ref?._id || ref))?.nome || '—';
   const acquisisci = async (a: any) => {
     try {
@@ -241,7 +266,7 @@ export default function Agenda() {
               ))}
             </div>
           )}
-          <div className="mt"><button className="btn" onClick={crea} disabled={!nuovo.clientId || !nuovo.data || !nuovo.ora}>Registra in agenda</button></div>
+          <div className="mt"><button className="btn" onClick={() => crea()} disabled={!nuovo.clientId || !nuovo.data || !nuovo.ora}>Registra in agenda</button></div>
         </div>
       )}
 
@@ -253,7 +278,7 @@ export default function Agenda() {
               <div className="opname">{o.nome}<small>{(o.reparti || []).join(' · ')}</small></div>
               {delGiorno(giorno).filter(a => a.operator?._id === o._id || a.operator === o._id).map(a => (
                 <div key={a._id} className={`appt ${TAG[a.stato]?.c || ''}`} onClick={() => setSel(a)}>
-                  <b>{fmtOra(a.data)}–{fmtOra(a.fine)}</b>
+                  <b>{fmtOra(a.data)}–{fmtOra(a.fine)}</b>{sovra(a) && <span title="Sovrapposto ad altro appuntamento (tempo tecnico)"> ↔</span>}
                   {a.client?.firstName} {a.client?.lastName}
                   <small>{a.service?.nome || a.note || 'Da definire'}</small>
                 </div>
@@ -361,18 +386,24 @@ export default function Agenda() {
               <button className="btn danger sm" onClick={() => setStato(sel, 'annullato')}>Annulla</button>
             </>}
             {sel.stato !== 'completato' &&
-              <button className="btn alt sm" onClick={() => move ? setMove(false) : apriMove(sel)}>{move ? '✕ chiudi sposta' : '🕑 Sposta'}</button>}
+              <button className="btn alt sm" onClick={() => move ? setMove(false) : apriMove(sel)}>{move ? '✕ chiudi modifica' : '✏️ Modifica'}</button>}
             {(sel.stato === 'annullato' || sel.stato === 'no_show') && <>
               <button className="btn sm" onClick={() => setStato(sel, 'prenotato')}>↺ Riapri</button>
               <button className="btn danger sm" onClick={() => elimina(sel)}>elimina</button>
             </>}
           </div>
           {move && (
-            <div className="row mt" style={{ gap: 8, flexWrap: 'wrap' }}>
-              <input type="date" value={moveData} onChange={e => setMoveData(e.target.value)} />
-              <input type="time" value={moveOra} onChange={e => setMoveOra(e.target.value)} />
-              <button className="btn sm" onClick={() => salvaMove(sel)}>Salva nuovo orario</button>
-              <span className="muted small">la durata del servizio resta uguale · controlla i conflitti con l'operatore</span>
+            <div className="mt" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+              <label className="small">Data <input type="date" value={moveData} onChange={e => setMoveData(e.target.value)} /></label>
+              <label className="small">Ora <input type="time" value={moveOra} onChange={e => setMoveOra(e.target.value)} /></label>
+              <label className="small">Durata min <input type="number" min={10} step={15} style={{ width: 70 }} value={moveDur} onChange={e => setMoveDur(e.target.value)} /></label>
+              <label className="small">Operatore <select value={moveOp} onChange={e => setMoveOp(e.target.value)}>
+                <option value="">— da assegnare —</option>
+                {operatori.filter(o => o.attivo).map(o => <option key={o._id} value={o._id}>{o.nome}</option>)}
+              </select></label>
+              <input placeholder="Note" style={{ flex: 1, minWidth: 160 }} value={moveNote} onChange={e => setMoveNote(e.target.value)} />
+              <button className="btn sm" onClick={() => salvaMove(sel)}>💾 Salva modifiche</button>
+              <span className="muted small">riduci la durata per accorciare · se l'operatore è occupato ti chiede conferma (posa)</span>
             </div>
           )}
         </div>

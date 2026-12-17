@@ -71,9 +71,17 @@ router.post('/', async (req, res) => {
   if (operatorId) {
     operatorDoc = await Operator.findById(operatorId);
     if (!operatorDoc) return res.status(404).json({ message: 'Operatore non trovato' });
-    const conflitto = await operatoreOccupato(operatorId, inizio, fine);
-    if (conflitto) {
-      return res.status(409).json({ message: `${operatorDoc.nome} è già impegnato in quella fascia` });
+    // forzaOverlap: solo dal gestionale (tempi tecnici di posa — es. colore in
+    // asciugatura mentre si fa una piega). Il sito non passa mai questo flag.
+    if (!req.body.forzaOverlap) {
+      const conflitto = await operatoreOccupato(operatorId, inizio, fine);
+      if (conflitto) {
+        return res.status(409).json({
+          message: `${operatorDoc.nome} è già impegnato in quella fascia`,
+          conflict: true,
+          occupa: { da: conflitto.data, a: conflitto.fine },
+        });
+      }
     }
   }
   const app = await Appointment.create({
@@ -109,9 +117,13 @@ router.patch('/:id', async (req, res) => {
   const nuovaFine = new Date(nuovoInizio.getTime() + durata);
 
   const nuovoOp = operatorId !== undefined ? (operatorId || undefined) : app.operator;
-  if (nuovoOp) {
+  if (nuovoOp && !req.body.forzaOverlap) {
     const conflitto = await operatoreOccupato(nuovoOp, nuovoInizio, nuovaFine, app._id);
-    if (conflitto) return res.status(409).json({ message: 'Operatore già impegnato nella nuova fascia' });
+    if (conflitto) return res.status(409).json({
+      message: 'Operatore già impegnato nella nuova fascia',
+      conflict: true,
+      occupa: { da: conflitto.data, a: conflitto.fine },
+    });
   }
   app.data = nuovoInizio;
   app.fine = nuovaFine;
