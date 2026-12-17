@@ -6,6 +6,8 @@ import Order from '../models/Order';
 import CashMovement from '../models/CashMovement';
 import Buono from '../models/Buono';
 import Appointment from '../models/Appointment';
+import Client from '../models/Client';
+import Operator from '../models/Operator';
 import { requireAuth, requireElevated } from '../middleware/auth';
 
 const nuovoCodiceBuono = () => `LUX-BUONO-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
@@ -128,19 +130,52 @@ router.get('/report/periodo', requireElevated, async (req, res) => {
   // Nome operatore delle righe legate a un appuntamento
   const appIds = sales.flatMap((s: any) =>
     s.righe.filter((r: any) => r.tipo === 'appuntamento' && r.rifId).map((r: any) => r.rifId));
-  const apps = await Appointment.find({ _id: { $in: appIds } }).populate('operator', 'nome').lean();
+  const apps = await Appointment.find({ _id: { $in: appIds } })
+    .populate('operator', 'nome').populate('client', 'operatoreOrigine acquisitaDa').lean();
   const appMap = new Map(apps.map((a: any) => [String(a._id), a]));
 
+  // "Cliente proprio" = origine/acquisitaDa dell'operatore che ha eseguito.
+  // Servono la mappa operatore (nome→id) e le schede clienti coinvolte.
+  const opsList = await Operator.find({}).lean();
+  const opIdByNome = new Map(opsList.map((o: any) => [o.nome.trim().toLowerCase(), String(o._id)]));
+  const cliIds = new Set<string>();
+  for (const s of sales as any[]) {
+    if (s.client) cliIds.add(String(s.client));
+    for (const r of s.righe) if (r.cliente) cliIds.add(String(r.cliente));
+  }
+  for (const a of apps as any[]) if (a.client?._id) cliIds.add(String(a.client._id));
+  // anche gli appuntamenti completati del periodo possono portare clienti
+  const appsQ: any = { stato: 'completato' };
+  if (from || to) { appsQ.data = {}; if (from) appsQ.data.$gte = new Date(`${from}T00:00:00`); if (to) appsQ.data.$lte = new Date(`${to}T23:59:59.999`); }
+  const appsPeriodo = await Appointment.find(appsQ)
+    .populate('operator', 'nome').populate('client', 'operatoreOrigine acquisitaDa').lean();
+  for (const a of appsPeriodo as any[]) if (a.client?._id) cliIds.add(String(a.client._id));
+  const cliMap = new Map((await Client.find({ _id: { $in: [...cliIds] } })
+    .select('operatoreOrigine acquisitaDa').lean()).map((c: any) => [String(c._id), c]));
+
   let parrucchiereCent = 0, abbigliamentoCent = 0;
-  const perOp: Record<string, { nome: string; totaleCent: number; prestazioni: number }> = {};
-  const addOp = (nome: string, cent: number) => {
+  const perOp: Record<string, { nome: string; totaleCent: number; saloneCent: number; proprioCent: number; prestazioni: number; daAgendaCent: number }> = {};
+  const addOp = (nome: string, cent: number, propria: boolean, daAgenda = false) => {
     const key = nome.trim().toLowerCase();
     if (!key) return;
-    if (!perOp[key]) perOp[key] = { nome: nome.trim(), totaleCent: 0, prestazioni: 0 };
+    if (!perOp[key]) perOp[key] = { nome: nome.trim(), totaleCent: 0, saloneCent: 0, proprioCent: 0, prestazioni: 0, daAgendaCent: 0 };
     perOp[key].totaleCent += cent;
     perOp[key].prestazioni += 1;
+    if (propria) perOp[key].proprioCent += cent; else perOp[key].saloneCent += cent;
+    if (daAgenda) perOp[key].daAgendaCent += cent;
   };
-  for (const s of sales) {
+  const propria = (cli: any, opId: string | undefined) =>
+    !!(cli && opId && (String(cli.operatoreOrigine) === opId || String(cli.acquisitaDa) === opId));
+  // giorni in cui l'operatore ha già prestazioni battute in cassa (no doppio conteggio agenda)
+  const giornoConVendita = new Set<string>();
+  for (const s of sales as any[]) {
+    for (const r of s.righe as any[]) {
+      if (r.stornata || r.tipo === 'prodotto') continue;
+      const k = (r.operatore || '').trim().toLowerCase();
+      if (k) giornoConVendita.add(`${new Date(s.createdAt).toISOString().slice(0, 10)}|${k}`);
+    }
+  }
+  for (const s of sales as any[]) {
     for (const r of s.righe as any[]) {
       if (r.stornata) continue;
       const lordo = r.prezzoCent * r.quantita;
@@ -148,8 +183,24 @@ router.get('/report/periodo', requireElevated, async (req, res) => {
       if (isArticolo) abbigliamentoCent += lordo; else parrucchiereCent += lordo;
       const app = r.tipo === 'appuntamento' && r.rifId ? appMap.get(String(r.rifId)) as any : null;
       const op = r.operatore || app?.operator?.nome || app?.operatore || '';
-      if (op) addOp(op, lordo);
+      if (!op) continue;
+      const cliRef = r.cliente || app?.client?._id || s.client;
+      addOp(op, lordo, propria(cliRef ? cliMap.get(String(cliRef)) : null, opIdByNome.get(op.trim().toLowerCase())));
     }
+  }
+  // Appuntamenti completati mai passati in cassa: contano come lavoro fatto,
+  // ma solo se quel giorno l'operatore non aveva altre prestazioni a vendita
+  // (altrimenti l'appuntamento era già dentro quello scontrino).
+  const appLinked = new Set(appIds.map(String));
+  for (const a of appsPeriodo as any[]) {
+    if (a.sale || appLinked.has(String(a._id))) continue;
+    const opNome = a.operator?.nome || a.operatore || '';
+    if (!opNome) continue;
+    const day = new Date(a.data).toISOString().slice(0, 10);
+    if (giornoConVendita.has(`${day}|${opNome.trim().toLowerCase()}`)) continue;
+    const cent = Math.round((a.prezzo || 0) * 100);
+    if (!(cent > 0)) continue;
+    addOp(opNome, cent, propria(a.client, String(a.operator?._id || a.operator || '')), true);
   }
   res.json({
     parrucchiereCent, abbigliamentoCent, totaleCent: parrucchiereCent + abbigliamentoCent,

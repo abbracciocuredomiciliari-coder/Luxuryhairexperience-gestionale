@@ -32,6 +32,7 @@ export default function Agenda() {
   const [cliForm, setCliForm] = useState(false);
   const [slots, setSlots] = useState<{ ora: string; libera: boolean }[]>([]);
   const [err, setErr] = useState('');
+  const [incMetodo, setIncMetodo] = useState('contanti');
 
   const giorni = useMemo(() => Array.from({ length: 7 }, (_, i) => { const d = new Date(weekStart); d.setDate(d.getDate() + i); return d; }), [weekStart]);
 
@@ -150,6 +151,17 @@ export default function Agenda() {
       await api.patch(`/clients/${a.client._id}/acquisizione`, { operatoreId: a.operator?._id || a.operator });
       setSel(null); carica();
     } catch (e: any) { setErr(e?.response?.data?.message || 'Errore acquisizione'); }
+  };
+  // Incasso diretto da agenda: crea la vendita collegata (operatore+cliente
+  // vengono da soli → conteggio operatori e split salone/propri corretti)
+  const incassa = async (a: any) => {
+    setErr('');
+    if (!confirm(`Incassare € ${(a.prezzo || 0).toFixed(2)} di ${a.client?.firstName || 'questo cliente'} come ${incMetodo.toUpperCase()}?`)) return;
+    try {
+      const { data } = await api.post(`/appointments/${a._id}/incassa`, { metodo: incMetodo });
+      setSel(null); carica();
+      alert(`Incassato — vendita n. ${data?.sale?.numero || ''}`);
+    } catch (e: any) { setErr(e?.response?.data?.message || 'Errore incasso'); }
   };
   const elimina = async (a: any) => {
     if (!confirm(`Eliminare definitivamente l'appuntamento di ${a.client?.firstName || 'questo cliente'} del ${new Date(a.data).toLocaleDateString('it-IT')}?`)) return;
@@ -377,7 +389,7 @@ export default function Agenda() {
               </select>
             </div>
           )}
-          <div className="row">
+          <div className="row wrap">
             <span className={`tag ${TAG[sel.stato]?.c || ''}`}>{TAG[sel.stato]?.t || sel.stato}</span>
             {sel.stato === 'prenotato' && <button className="btn sm" onClick={() => setStato(sel, 'confermato')}>Conferma</button>}
             {(sel.stato === 'prenotato' || sel.stato === 'confermato') && <>
@@ -385,6 +397,17 @@ export default function Agenda() {
               <button className="btn alt sm" onClick={() => setStato(sel, 'no_show')}>No show</button>
               <button className="btn danger sm" onClick={() => setStato(sel, 'annullato')}>Annulla</button>
             </>}
+            {!sel.sale && sel.stato !== 'annullato' && sel.stato !== 'no_show' && (
+              <span className="row" style={{ gap: 4 }}>
+                <select value={incMetodo} onChange={e => setIncMetodo(e.target.value)}
+                  style={{ padding: '5px 8px', borderRadius: 8, border: '1.5px solid var(--line)' }}>
+                  <option value="contanti">contanti</option><option value="pos">pos</option>
+                  <option value="mypos">mypos</option><option value="bonifico">bonifico</option>
+                </select>
+                <button className="btn sm" onClick={() => incassa(sel)}>💶 Incassa</button>
+              </span>
+            )}
+            {sel.sale && <span className="tag" style={{ background: '#eef2ea', color: '#5c6e62' }}>💶 incassato</span>}
             {sel.stato !== 'completato' &&
               <button className="btn alt sm" onClick={() => move ? setMove(false) : apriMove(sel)}>{move ? '✕ chiudi modifica' : '✏️ Modifica'}</button>}
             {(sel.stato === 'annullato' || sel.stato === 'no_show') && <>

@@ -18,6 +18,7 @@ const appointmentSchema = new mongoose.Schema({
   note: { type: String, default: '' },
   origine: { type: String, enum: ['sito', 'telefono', 'interno'], default: 'interno' },
   prezzo: { type: Number, default: 0 },             // prezzo pattuito (può differire dal listino)
+  sale: { type: mongoose.Schema.Types.ObjectId, ref: 'Sale', default: null }, // vendita d'incasso collegata
   promemoriaInviato: { type: Boolean, default: false },
   createdAt: { type: Date, default: Date.now },
 });

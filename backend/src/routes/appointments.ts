@@ -3,6 +3,8 @@ import Appointment from '../models/Appointment';
 import Client from '../models/Client';
 import Service from '../models/Service';
 import Operator from '../models/Operator';
+import Sale from '../models/Sale';
+import CashMovement from '../models/CashMovement';
 import { requireAuth, isElevated } from '../middleware/auth';
 import { operatoreOccupato } from '../utils/agenda';
 
@@ -148,6 +150,61 @@ router.patch('/:id/stato', async (req, res) => {
 router.delete('/:id', async (req, res) => {
   await Appointment.findByIdAndDelete(req.params.id);
   res.json({ message: 'Eliminato' });
+});
+
+// POST /api/appointments/:id/incassa — l'appuntamento diventa vendita:
+// riga tipo 'appuntamento' collegata (rifId), con cliente/operatore/prezzo
+// presi dalla prenotazione. Crea il movimento cassa come una vendita da banco
+// e segna l'appuntamento come incassato (niente doppi).
+router.post('/:id/incassa', async (req, res) => {
+  try {
+    const a = await Appointment.findById(req.params.id)
+      .populate('operator', 'nome').populate('service', 'nome').populate('client', 'firstName lastName');
+    if (!a) return res.status(404).json({ message: 'Appuntamento non trovato' });
+    if (a.sale) return res.status(409).json({ message: 'Appuntamento già incassato', saleId: a.sale });
+    if (a.stato === 'annullato') return res.status(400).json({ message: 'Appuntamento annullato' });
+    const metodo = ['contanti', 'pos', 'mypos', 'bonifico'].includes(req.body?.metodo) ? req.body.metodo : 'contanti';
+    const totaleCent = Math.round((a.prezzo || 0) * 100);
+    if (!(totaleCent > 0)) return res.status(400).json({ message: "Prezzo mancante: imposta prima il prezzo dell'appuntamento" });
+    const opNome = (a.operator as any)?.nome || a.operatore || '';
+    const cliNome = `${(a.client as any)?.firstName || ''} ${(a.client as any)?.lastName || ''}`.trim();
+    const riga = {
+      tipo: 'appuntamento' as const, rifId: a._id,
+      descrizione: (a.service as any)?.nome || 'Prestazione',
+      reparto: a.reparto || 'parrucchiere',
+      quantita: 1, prezzoCent: totaleCent, scontoPerc: 0, prezzoAcquistoCent: 0,
+      cliente: a.client?._id, clienteNome: cliNome, operatore: opNome,
+    };
+    let sale: any = null, lastErr: any = null;
+    for (let tent = 0; tent < 3 && !sale; tent++) {
+      const ultima = await Sale.findOne().sort({ numero: -1 });
+      const numero = (ultima?.numero || 0) + 1;
+      const mov = await CashMovement.create({
+        tipo: 'entrata', reparto: riga.reparto, metodo,
+        importoCent: totaleCent, nota: `Vendita n. ${numero} (da agenda)`,
+        automatico: true, collegamento: { tipo: 'sale' },
+      });
+      try {
+        sale = await Sale.create({
+          numero, righe: [riga], totaleCent,
+          ivaCent: totaleCent - Math.round(totaleCent / 1.22),
+          metodo, client: a.client?._id, cashMovement: mov._id,
+        });
+        mov.collegamento!.rifId = sale._id; await mov.save();
+      } catch (e: any) {
+        await mov.deleteOne().catch(() => {});
+        if (e?.code !== 11000) throw e;
+        lastErr = e;
+      }
+    }
+    if (!sale) throw lastErr || new Error('Errore creazione vendita');
+    a.sale = sale._id;
+    if (a.stato !== 'completato') a.stato = 'completato';
+    await a.save();
+    res.status(201).json({ sale, appointment: await maschera(req, a) });
+  } catch (e: any) {
+    res.status(e.status || 500).json({ message: e.message });
+  }
 });
 
 export default router;

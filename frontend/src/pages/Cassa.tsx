@@ -346,24 +346,28 @@ export default function Cassa() {
                 </select>
               </div>
               <table className="tbl" style={{ marginTop: 6 }}>
-                <thead><tr><th>Operatore</th><th className="r">Prestazioni</th><th className="r">Incassato</th></tr></thead>
+                <thead><tr><th>Operatore</th><th className="r">Prestazioni</th><th className="r">Salone</th><th className="r">Clienti propri</th><th className="r">Incassato</th></tr></thead>
                 <tbody>
                   {rep.operatori.filter((o: any) => !repOp || o.nome === repOp).map((o: any) => (
-                    <tr key={o.nome}><td><b>{o.nome}</b></td><td className="r">{o.prestazioni}</td><td className="r">{euro(o.totaleCent)}</td></tr>
+                    <tr key={o.nome}><td><b>{o.nome}</b>{o.daAgendaCent > 0 && <small className="muted" title={`${euro(o.daAgendaCent)} da appuntamenti completati non ancora incassati`}> · 📅</small>}</td><td className="r">{o.prestazioni}</td>
+                      <td className="r">{euro(o.saloneCent)}</td><td className="r">{euro(o.proprioCent)}</td>
+                      <td className="r">{euro(o.totaleCent)}</td></tr>
                   ))}
                   {!rep.operatori.filter((o: any) => !repOp || o.nome === repOp).length &&
-                    <tr><td colSpan={3} className="muted">Nessuna prestazione con operatore registrato nel periodo.</td></tr>}
+                    <tr><td colSpan={5} className="muted">Nessuna prestazione con operatore registrato nel periodo.</td></tr>}
                   {rep.operatori.length > 0 && !repOp && (
                     <tr style={{ fontWeight: 800, borderTop: '2px solid var(--forest)' }}>
                       <td>TOTALE</td>
                       <td className="r">{rep.operatori.reduce((s: number, o: any) => s + o.prestazioni, 0)}</td>
+                      <td className="r">{euro(rep.operatori.reduce((s: number, o: any) => s + o.saloneCent, 0))}</td>
+                      <td className="r">{euro(rep.operatori.reduce((s: number, o: any) => s + o.proprioCent, 0))}</td>
                       <td className="r">{euro(rep.operatori.reduce((s: number, o: any) => s + o.totaleCent, 0))}</td>
                     </tr>
                   )}
                 </tbody>
               </table>
               <p className="muted small" style={{ marginTop: 6 }}>
-                L'operatore compare quando è stato indicato (tastierino cassa libera o appuntamento assegnato). Le vendite senza operatore non entrano in questa tabella ma restano nel totale reparti.
+                "Clienti propri" = cliente originaria o acquisita dall'operatore. Conta anche gli appuntamenti completati non ancora incassati (badge "da agenda": {rep.operatori.some((o: any) => o.daAgendaCent) ? 'presente — incassa da Agenda' : 'nessuno'}). Per incassare un appuntamento: Agenda → appuntamento → 💶 Incassa.
               </p>
             </>
           ) : <p className="muted">Report protetto da passkey — sblocca per vederlo.</p>}
