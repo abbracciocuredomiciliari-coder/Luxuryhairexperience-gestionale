@@ -168,7 +168,7 @@ while ($true) {
         # Comando fiscale: printZReport = chiusura giornata / printXReport = lettura
         $cmd = if ($j.tipo -eq 'chiusura') { 'printZReport' } else { 'printXReport' }
         Write-Log "Rapporto fiscale $cmd in coda: lo mando alla RT"
-        $xml = '<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><printerCommand><' + $cmd + ' operator="1"/></printerCommand></s:Body></s:Envelope>'
+        $xml = '<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><printerFiscalReport><' + $cmd + ' operator="1"/></printerFiscalReport></s:Body></s:Envelope>'
         try {
           $body = Invoke-Printer $xml "rapporto $cmd"
           $num = ''
