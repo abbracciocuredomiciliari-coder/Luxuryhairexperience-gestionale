@@ -561,10 +561,11 @@ export default function Vendite() {
     if (fFisc === 'pendenti') setFFisc('tutte');
   };
   const fFiscEff = !dabOk && fFisc === 'pendenti' ? 'tutte' : fFisc;
-  // 'tutte' = storico COMPLETO come i movimenti di cassa (anche le "da battere");
-  // solo la vista dedicata alle pendenti resta dietro la finestra PIN da 30 min.
+  // Lucchetto chiuso (dabOk=false): lo storico nasconde le vendite non battute —
+  // si vedono solo scontrini emessi/annotati a mano. PIN (30 min) → storico completo.
   const venditeFiltrate = vendite.filter((v: any) =>
-      fFiscEff === 'tutte' ? true
+      !dabOk ? fiscOk(v) || v.stornata
+      : fFiscEff === 'tutte' ? true
       : fFiscEff === 'emesse' ? fiscOk(v) || v.stornata
       : !fiscOk(v) && !v.stornata);
   const nPendenti = vendite.filter((v: any) => !fiscOk(v) && !v.stornata).length;
