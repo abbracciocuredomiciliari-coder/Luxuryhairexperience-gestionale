@@ -3,6 +3,13 @@
 # Uso: doppio click su AVVIA-STAMPANTE.bat — lasciarlo aperto durante il lavoro.
 
 $ErrorActionPreference = 'Stop'
+try { Start-Transcript -Path (Join-Path $PSScriptRoot 'ponte-log.txt') -Append | Out-Null } catch {}
+trap {
+  $msg = "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') ERRORE FATALE: $($_.Exception.Message) — $($_.InvocationInfo.PositionMessage)"
+  Write-Host $msg -ForegroundColor Red
+  try { $msg | Out-File (Join-Path $PSScriptRoot 'ponte-errore.txt') -Append } catch {}
+  break
+}
 
 $cfg = @{}
 Get-Content "$PSScriptRoot\config.txt" | Where-Object { $_ -match '=' -and $_ -notmatch '^\s*#' } | ForEach-Object {
@@ -16,6 +23,8 @@ $SERVER  = $SERVER.TrimEnd('/')
 # FP-81 II RT (telematica): i comandi fiscali XML SOAP vanno su fpmate.cgi
 $PRINT_URL = "$PRINTER/cgi-bin/fpmate.cgi"
 $headers = @{ 'x-printer-token' = $TOKEN }
+# AUTO=1 in config.txt: stampa subito senza chiedere autorizzazione.
+$AUTO = ($cfg['AUTO'] -eq '1')
 
 function Write-Log([string]$msg, [string]$color = 'Gray') {
   Write-Host "$(Get-Date -Format 'HH:mm:ss')  $msg" -ForegroundColor $color
@@ -77,11 +86,14 @@ while ($true) {
     if ($r.job) {
       $j = $r.job
       $jobKey = [string]$j._id
-      if ($rifiutati.ContainsKey($jobKey)) { Start-Sleep -Seconds 30; continue }  # non riproporre subito un job rifiutato
-      Write-Host "`n>>> AUTORIZZAZIONE: $($j.tipo) vendita n.$($j.numeroVendita) — EUR $('{0:F2}' -f ($j.totaleCent/100))" -ForegroundColor Cyan
-      if (-not (Conferma-Stampa 'Autorizzazione stampa RT' "Stampare questo documento?`n`nTipo: $($j.tipo)`nVendita n.$($j.numeroVendita)`nImporto: EUR $('{0:F2}' -f ($j.totaleCent/100))")) {
-        $rifiutati[$jobKey] = $true
-        Write-Log "Job $($j.tipo) vendita n.$($j.numeroVendita) NON autorizzato — resta in coda (toglilo dal gestionale o riavvia il ponte per riproporlo)" 'Yellow'
+      if ($rifiutati.ContainsKey($jobKey)) {
+        if ((Get-Date) - $rifiutati[$jobKey] -lt [TimeSpan]::FromMinutes(5)) { Start-Sleep -Seconds 30; continue }
+        $rifiutati.Remove($jobKey)  # dopo 5 minuti lo ripropone
+      }
+      Write-Host "`n>>> JOB: $($j.tipo) vendita n.$($j.numeroVendita) — EUR $('{0:F2}' -f ($j.totaleCent/100))" -ForegroundColor Cyan
+      if (-not $AUTO -and -not (Conferma-Stampa 'Autorizzazione stampa RT' "Stampare questo documento?`n`nTipo: $($j.tipo)`nVendita n.$($j.numeroVendita)`nImporto: EUR $('{0:F2}' -f ($j.totaleCent/100))")) {
+        $rifiutati[$jobKey] = Get-Date
+        Write-Log "Job $($j.tipo) vendita n.$($j.numeroVendita) NON autorizzato — lo richiedo tra 5 minuti (toglilo dal gestionale se non serve)" 'Yellow'
         continue
       }
       if ($j.tipo -eq 'cortesia' -or $j.tipo -eq 'buono') {
