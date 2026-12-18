@@ -103,6 +103,7 @@ if ($cfg['TEST_AVVIO'] -eq '1') {
 
 $rifiutati = @{}
 while ($true) {
+  try { Set-Content -Path (Join-Path $PSScriptRoot '.heartbeat') -Value (Get-Date -Format o) -Encoding ASCII } catch {}
   try {
     $r = Invoke-RestMethod -Uri "$SERVER/api/printer/next" -Headers $headers -TimeoutSec 15
     if ($r.job) {
