@@ -18,14 +18,14 @@ router.get('/all', requireAuth, async (_req, res) => {
 });
 
 router.post('/', requireAuth, requireElevated, async (req, res) => {
-  const { nome, reparti, turni, descrizione, foto, mostraSito } = req.body || {};
+  const { nome, reparti, turni, descrizione, foto, mostraSito, prenotabile } = req.body || {};
   if (!nome) return res.status(400).json({ message: 'Nome obbligatorio' });
-  const o = await Operator.create({ nome, reparti: reparti || [], turni, descrizione, foto, mostraSito });
+  const o = await Operator.create({ nome, reparti: reparti || [], turni, descrizione, foto, mostraSito, prenotabile });
   res.status(201).json(o);
 });
 
 router.put('/:id', requireAuth, requireElevated, async (req, res) => {
-  const allowed = ['nome', 'reparti', 'attivo', 'ordine', 'turni', 'descrizione', 'foto', 'mostraSito'];
+  const allowed = ['nome', 'reparti', 'attivo', 'ordine', 'turni', 'descrizione', 'foto', 'mostraSito', 'prenotabile'];
   const update: any = {};
   allowed.forEach(k => { if (req.body[k] !== undefined) update[k] = req.body[k]; });
   const o = await Operator.findByIdAndUpdate(req.params.id, update, { new: true });

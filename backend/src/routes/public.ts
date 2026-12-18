@@ -24,9 +24,9 @@ const generico = async () => {
   return s;
 };
 
-// Operatori eleggibili: servizio interno → qualsiasi operatore attivo
+// Operatori eleggibili: servizio interno → qualsiasi operatore attivo PRENOTABILE
 const opsPer = async (service: any) =>
-  service?.interno ? await Operator.find({ attivo: true }).sort({ nome: 1 }) : operatoriReparto(service.reparto);
+  service?.interno ? await Operator.find({ attivo: true, prenotabile: { $ne: false } }).sort({ nome: 1 }) : operatoriReparto(service.reparto);
 
 // GET /api/public/services — listino attivo per il sito
 router.get('/services', async (_req, res) => {
@@ -36,7 +36,7 @@ router.get('/services', async (_req, res) => {
 // GET /api/public/operatori?reparto= — nomi operatori del reparto (vuoto = tutti gli attivi)
 router.get('/operatori', async (req, res) => {
   const reparto = req.query.reparto as string;
-  const ops = reparto ? await operatoriReparto(reparto) : await Operator.find({ attivo: true }).sort({ nome: 1 });
+  const ops = reparto ? await operatoriReparto(reparto) : await Operator.find({ attivo: true, prenotabile: { $ne: false } }).sort({ nome: 1 });
   res.json(ops.map(o => ({ _id: o._id, nome: o.nome, reparti: o.reparti })));
 });
 
@@ -112,6 +112,7 @@ router.post('/prenota', async (req, res) => {
     if (!mongoose.isValidObjectId(operatorId)) return res.status(404).json({ message: 'Operatore non trovato' });
     operatore = await Operator.findById(operatorId);
     if (!operatore) return res.status(404).json({ message: 'Operatore non trovato' });
+    if (operatore.prenotabile === false) return res.status(403).json({ message: 'Operatore non prenotabile dal sito' });
     if (await operatoreOccupato(operatore._id, inizio, fine)) {
       return res.status(409).json({ message: `${operatore.nome} è già impegnato in quella fascia` });
     }

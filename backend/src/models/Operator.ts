@@ -15,6 +15,9 @@ const operatorSchema = new mongoose.Schema({
   // Reparti su cui può lavorare (un operatore non può essere in due reparti alla stessa ora)
   reparti: [{ type: String, enum: ['parrucchiere', 'estetica', 'unghie', 'altro'] }],
   attivo: { type: Boolean, default: true },
+  // Se false: lavora solo internamente — il gestionale gli assegna clienti,
+  // ma non compare fra gli operatori prenotabili dal sito pubblico.
+  prenotabile: { type: Boolean, default: true },
   ordine: { type: Number, default: 0 },
   // Profilo pubblico "La nostra squadra" sul sito
   descrizione: { type: String, default: '' },        // presentazione / caratteristiche lavorative

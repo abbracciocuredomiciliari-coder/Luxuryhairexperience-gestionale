@@ -65,9 +65,10 @@ export async function slotOperatore(operator: any, dataStr: string, durata: numb
   return out;
 }
 
-// Per il sito: operatori attivi su un reparto (o tutti)
+// Per il sito: operatori attivi e PRENOTABILI su un reparto (o tutti).
+// prenotabile=false = lavora solo internamente: mai proposto/assegnato dal sito.
 export async function operatoriReparto(reparto?: string) {
-  const q: any = { attivo: true };
+  const q: any = { attivo: true, prenotabile: { $ne: false } };
   if (reparto) q.reparti = reparto;
   return Operator.find(q).sort({ ordine: 1, nome: 1 });
 }

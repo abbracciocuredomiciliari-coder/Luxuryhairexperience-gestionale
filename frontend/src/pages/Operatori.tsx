@@ -210,6 +210,7 @@ export default function Operatori() {
                 : <span style={{ width: 40, height: 40, borderRadius: '50%', background: 'var(--line)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 14, color: 'var(--muted)' }}>{o.nome.slice(0, 1)}</span>}
               {o.nome} {!o.attivo && <span className="tag off">disattivo</span>}
               {o.mostraSito === false && <span className="tag off">non sul sito</span>}
+              {o.prenotabile === false && <span className="tag off" title="Lavora internamente: i clienti gli vengono assegnati dal gestionale, ma non e' prenotabile dal sito">solo interno</span>}
             </h3>
             <div className="row">
               <button className="btn alt sm" onClick={() => setEdit(edit?._id === o._id ? null : JSON.parse(JSON.stringify(o)))}>
@@ -274,6 +275,10 @@ export default function Operatori() {
                   <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 12, marginTop: 8 }}>
                     <input type="checkbox" checked={edit.mostraSito !== false} onChange={e => setEdit({ ...edit, mostraSito: e.target.checked })} />
                     Mostra nella squadra sul sito
+                  </label>
+                  <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 12, marginTop: 6 }}>
+                    <input type="checkbox" checked={edit.prenotabile !== false} onChange={e => setEdit({ ...edit, prenotabile: e.target.checked })} />
+                    Prenotabile dal sito <small className="muted">(off = solo interno: il gestionale gli assegna clienti)</small>
                   </label>
                 </div>
               </div>
