@@ -119,6 +119,33 @@ router.patch('/:id/acquisizione', async (req, res) => {
   res.json(await c.populate([{ path: 'operatoreOrigine', select: 'nome' }, { path: 'acquisitaDa', select: 'nome' }]));
 });
 
+// PATCH /api/clients/:id/proprietario — riassegna la cliente a un operatore
+// (o al salone): unico proprietario coerente per il conteggio "clienti propri".
+// { operatoreId: id } = cliente di quell'operatore; { operatoreId: null } = salone.
+router.patch('/:id/proprietario', async (req, res) => {
+  const c = await Client.findById(req.params.id);
+  if (!c) return res.status(404).json({ message: 'Cliente non trovato' });
+  const operatoreId = req.body?.operatoreId || null;
+  if (operatoreId) {
+    const op = await import('../models/Operator').then(m => m.default.findById(operatoreId));
+    if (!op) return res.status(404).json({ message: 'Operatore non trovato' });
+    if (c.origine === 'operatore') {
+      c.operatoreOrigine = operatoreId;
+      c.acquisitaDa = null as any; c.acquisitaIl = undefined as any;
+    } else {
+      c.acquisitaDa = operatoreId; c.acquisitaIl = new Date();
+      c.operatoreOrigine = null as any;
+    }
+  } else {
+    // Rilasciata al salone: nessun proprietario
+    c.operatoreOrigine = null as any;
+    c.acquisitaDa = null as any; c.acquisitaIl = undefined as any;
+    c.origine = 'salone';
+  }
+  await c.save();
+  res.json(await c.populate([{ path: 'operatoreOrigine', select: 'nome' }, { path: 'acquisitaDa', select: 'nome' }]));
+});
+
 // PATCH /api/clients/:id — aggiorna anagrafica/profilo/note
 router.patch('/:id', async (req, res) => {
   const allowed = ['firstName', 'lastName', 'phone', 'email', 'birthDate', 'notes', 'tags', 'profilo', 'consensoPrivacy'];

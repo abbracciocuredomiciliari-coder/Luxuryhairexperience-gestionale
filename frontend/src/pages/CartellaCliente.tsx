@@ -19,10 +19,16 @@ export default function CartellaCliente() {
   const [edit, setEdit] = useState<any>(null);
   const [link, setLink] = useState('');
   const [err, setErr] = useState('');
+  const [operatori, setOperatori] = useState<any[]>([]);
+  const [prop, setProp] = useState('');
   const { elev, chiedi } = usePasskey();
 
-  const carica = () => api.get(`/clients/${id}`).then(r => { setData(r.data); setEdit(r.data.client); }).catch(() => {});
+  const carica = () => api.get(`/clients/${id}`).then(r => {
+    setData(r.data); setEdit(r.data.client);
+    setProp(r.data.client.operatoreOrigine?._id || r.data.client.acquisitaDa?._id || '');
+  }).catch(() => {});
   useEffect(() => { carica(); }, [id, elev]);
+  useEffect(() => { api.get('/operators/all').then(r => setOperatori((r.data || []).filter((o: any) => o.attivo))).catch(() => {}); }, []);
 
   const salva = async () => {
     // Senza passkey i contatti arrivano mascherati: non rispedirli al server
@@ -35,6 +41,14 @@ export default function CartellaCliente() {
   const generaLink = async () => {
     const res = await api.post(`/clients/${id}/link-accesso`);
     setLink(res.data.link);
+  };
+
+  const cambiaProp = async () => {
+    const nome = prop ? (operatori.find(o => o._id === prop)?.nome || 'operatore') : 'il salone';
+    if (!confirm(`Assegnare ${c.firstName} ${c.lastName} a ${nome}?\nVale per il conteggio "clienti propri" in cassa.`)) return;
+    setErr('');
+    try { await api.patch(`/clients/${id}/proprietario`, { operatoreId: prop || null }); carica(); }
+    catch (e: any) { setErr(e?.response?.data?.message || 'Errore assegnazione'); }
   };
 
   const elimina = async () => {
@@ -59,6 +73,15 @@ export default function CartellaCliente() {
               : c.acquisitaDa
                 ? <span className="tag">del salone → acquisita da {c.acquisitaDa.nome}{c.acquisitaIl ? ` il ${new Date(c.acquisitaIl).toLocaleDateString('it-IT')}` : ''}</span>
                 : <span className="tag alt">cliente del salone</span>}
+          </div>
+          <div className="row" style={{ marginTop: 8 }}>
+            <span className="small">Cliente di:</span>
+            <select value={prop} onChange={e => setProp(e.target.value)} style={{ padding: '4px 8px', borderRadius: 6, border: '1px solid var(--line)', fontSize: 13 }}>
+              <option value="">🏠 Salone</option>
+              {operatori.map(o => <option key={o._id} value={o._id}>{o.nome}</option>)}
+            </select>
+            {prop !== (c.operatoreOrigine?._id || c.acquisitaDa?._id || '') &&
+              <button className="btn sm" onClick={cambiaProp}>✓ Assegna</button>}
           </div>
         </div>
         <div className="row">
