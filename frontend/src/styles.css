@@ -684,3 +684,51 @@ body.listening .chat-mini-avatar{box-shadow:0 0 0 5px rgba(213,186,125,.27);anim
 .touch-pinbox h2{margin:0 0 6px}
 .touch-pinbox .pk-pin{width:180px}
 @media(max-width:900px){.touch-tab{min-width:100px;font-size:13.5px}.touch-brand small{display:none}.touch-clock{display:none}}
+
+/* ── TOUCH: elementi comuni + agenda ── */
+.touch-crumb{font-size:11px;letter-spacing:1px;color:var(--muted);text-transform:uppercase}
+.touch-h1{font-size:30px;margin:2px 0 4px}
+.tbtn{min-height:48px;min-width:48px;padding:10px 16px;border-radius:12px;border:1.5px solid var(--line);background:#fff;color:var(--ink);font-weight:700;font-size:14.5px;cursor:pointer}
+.tbtn:active{transform:scale(.97)}
+.tbtn.primary{background:var(--forest);border-color:var(--forest);color:#fff}
+.tbtn.ok{background:var(--sage);border-color:var(--sage);color:var(--sage-text)}
+.tbtn.warn{background:var(--wait-bg);border-color:var(--wait-bg);color:var(--wait-color)}
+.tbtn.danger{background:var(--danger-bg);border-color:var(--danger-bg);color:var(--danger)}
+.tbtn.big{min-height:56px;font-size:16px}
+.tbtn:disabled{opacity:.45}
+.tdate{height:48px;border:1.5px solid var(--line);border-radius:12px;padding:0 12px;font-size:14.5px;background:#fff}
+.seg.big button{min-height:48px;padding:0 18px;font-size:14px}
+.tmodal{background:#fdfcf8;border-radius:18px;padding:22px 24px;width:min(560px,94vw);max-height:88vh;overflow:auto;box-shadow:0 20px 60px rgba(0,0,0,.3)}
+.tmodal.wide{width:min(720px,94vw)}
+.tactions{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
+.tselect{font-size:15px}
+.tag-sage{display:inline-block;background:var(--sage);color:var(--sage-text);border-radius:9px;padding:4px 10px;font-size:12px;font-weight:700}
+.tag-wait{display:inline-block;background:var(--wait-bg);color:var(--wait-color);border-radius:9px;padding:4px 10px;font-size:12px;font-weight:700}
+.tag-grey{display:inline-block;background:var(--line);color:var(--muted);border-radius:9px;padding:4px 10px;font-size:12px;font-weight:700}
+.tag-off{display:inline-block;background:var(--off-bg);color:var(--off-color);border-radius:9px;padding:4px 10px;font-size:12px;font-weight:700}
+
+.tagenda{display:flex;flex-direction:column;height:100%}
+.tagenda-bar{display:flex;align-items:flex-end;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:14px}
+.tagenda-nav{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.tagenda-foot{display:flex;gap:8px;margin-top:12px}
+.tcal{display:flex;gap:0;background:#fff;border:1px solid var(--line);border-radius:16px;overflow:auto;flex:1;min-height:0}
+.tcal-hours{flex:0 0 74px;border-right:1px solid var(--line)}
+.tcal-corner{height:44px;border-bottom:1px solid var(--line)}
+.tcal-hour{font-size:12px;color:var(--muted);padding:4px 8px;border-bottom:1px solid #eee;box-sizing:border-box}
+.tcal-col{flex:1;min-width:190px;border-right:1px solid var(--line)}
+.tcal-col:last-child{border-right:0}
+.tcal-opname{height:44px;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:15px;border-bottom:1px solid var(--line);background:#fafaf6;position:sticky;top:0}
+.tcal-grid{position:relative;cursor:pointer}
+.tcal-row{border-bottom:1px solid #f0f0ea;box-sizing:border-box}
+.tappt{position:absolute;left:6px;right:6px;background:#eef6ee;border-left:4px solid var(--green);border-radius:10px;padding:6px 10px;overflow:hidden;cursor:pointer;box-sizing:border-box}
+.tappt b{display:block;font-size:13.5px}
+.tappt small{font-size:11.5px;color:var(--muted)}
+.tappt.wait{background:#fdf4df;border-left-color:var(--wait-color)}
+.tappt.done{background:#f0f0ec;border-left-color:#9aa89e;opacity:.75}
+.tappt.off{background:#f6eae5;border-left-color:var(--off-color);opacity:.6;text-decoration:line-through}
+.tweek{display:grid;grid-template-columns:repeat(7,1fr);gap:8px;flex:1}
+.tweek-day{background:#fff;border:1px solid var(--line);border-radius:14px;padding:8px;min-height:200px;cursor:pointer}
+.tweek-day.oggi{border-color:var(--green);box-shadow:0 0 0 2px #26715a22}
+.tweek-hd{display:flex;justify-content:space-between;font-size:13px;color:var(--muted);margin-bottom:6px}
+.tappt.mini{position:static;margin-bottom:6px}
+@media(max-width:900px){.tweek{grid-template-columns:repeat(4,1fr)}}
