@@ -1,13 +1,459 @@
+import { useEffect, useMemo, useState } from 'react';
+import api from '../../api';
 import { useTouchOp } from './TouchShell';
 
-// Vendite touch — tessere listino + carrello (in costruzione, passo 3)
+const euro = (c: number) => `€ ${(c / 100).toFixed(2).replace('.', ',')}`;
+const cent = (s: string) => Math.round(parseFloat((s || '').replace(',', '.')) * 100) || 0;
+
+// Vendite touch: tessere listino a sinistra, carrello sempre visibile a destra.
+// CONTANTI e POS sono i tasti di incasso: registrano la vendita e accodano
+// lo scontrino alla RT (autorizzazione manuale dal ponte, come sempre).
 export default function TouchVendite() {
-  const { op } = useTouchOp();
+  const { op, can } = useTouchOp();
+  const [servizi, setServizi] = useState<any[]>([]);
+  const [prodotti, setProdotti] = useState<any[]>([]);
+  const [operatori, setOperatori] = useState<any[]>([]);
+  const [posTab, setPosTab] = useState<'parrucchiere' | 'boutique'>('parrucchiere');
+  const [posGruppo, setPosGruppo] = useState('donna');
+  const [catBoutique, setCatBoutique] = useState('');
+  const [scan, setScan] = useState('');
+  const [scanMsg, setScanMsg] = useState('');
+  const [righe, setRighe] = useState<any[]>([]);
+  const [vendOp, setVendOp] = useState(op.nome);
+  const [nota, setNota] = useState('');
+  const [clientId, setClientId] = useState('');
+  const [clienteNome, setClienteNome] = useState('');
+  const [buonoCod, setBuonoCod] = useState('');
+  const [buonoInfo, setBuonoInfo] = useState<any | null>(null);
+  const [scPerc, setScPerc] = useState('');
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  // Pannelli
+  const [pay, setPay] = useState<'' | 'contanti' | 'pos'>('');
+  const [ricevuto, setRicevuto] = useState('');
+  const [esito, setEsito] = useState<any | null>(null);
+  const [prezzoDa, setPrezzoDa] = useState<any | null>(null);   // servizio "da X" → chiedi importo
+  const [libero, setLibero] = useState(false);                 // tastierino cassa libera
+  const [libPrezzo, setLibPrezzo] = useState(''); const [libQty, setLibQty] = useState(1);
+  const [libDesc, setLibDesc] = useState(''); const [libSc, setLibSc] = useState(0); const [libMode, setLibMode] = useState<'prezzo' | 'sconto'>('prezzo');
+  const [storico, setStorico] = useState<any[] | null>(null);
+  const [resV, setResV] = useState<any | null>(null);
+
+  // ── Caricamento ──
+  const caricaStorico = () => api.get('/sales', { params: { limit: 25 } }).then(r => setStorico(r.data || [])).catch(() => setStorico([]));
+  useEffect(() => {
+    api.get('/services/all').then(r => setServizi((r.data || []).filter((s: any) => s.attivo))).catch(() => {});
+    api.get('/products', { params: { attivi: '1' } }).then(r => setProdotti(r.data || [])).catch(() => {});
+    api.get('/operators/all').then(r => setOperatori((r.data || []).filter((o: any) => o.attivo))).catch(() => {});
+    // Bozza da agenda ("passa al pagamento") o carrello sospeso
+    try {
+      const bozza = JSON.parse(sessionStorage.getItem('lux_touch_cart') || 'null');
+      if (bozza?.righe?.length) {
+        setRighe(bozza.righe); setClientId(bozza.clientId || '');
+        setClienteNome(bozza.clienteNome || ''); sessionStorage.removeItem('lux_touch_cart');
+      } else {
+        const draft = JSON.parse(sessionStorage.getItem('lux_touch_draft') || 'null');
+        if (draft?.righe?.length) { setRighe(draft.righe); setClientId(draft.clientId || ''); setClienteNome(draft.clienteNome || ''); }
+      }
+    } catch { /* ignore */ }
+  }, []);
+  // Mantieni la bozza al cambio sezione
+  useEffect(() => {
+    if (righe.length) sessionStorage.setItem('lux_touch_draft', JSON.stringify({ righe, clientId, clienteNome }));
+    else sessionStorage.removeItem('lux_touch_draft');
+  }, [righe, clientId, clienteNome]);
+
+  // ── Gruppi parrucchiere (stessa logica del gestionale) ──
+  const GRUPPI = [
+    { key: 'donna', label: '👩 Donna', re: /donna|colore|schiar|trattament|extension|estetic/i },
+    { key: 'uomo', label: '👨 Uomo & barba', re: /uomo|barba/i },
+    { key: 'bambini', label: '🧒 Bambini', re: /bambin/i },
+    { key: 'offerte', label: '🎁 Pacchetti', re: /promo|offerta|natale|pacchett/i },
+  ];
+  const gruppoDi = (s: any) => GRUPPI.find(g => g.re.test(s.categoria || ''))?.key || 'altri';
+  const gruppiAttivi = [...GRUPPI, { key: 'altri', label: '➕ Altri servizi', re: /$/ }].filter(g => servizi.some(s => gruppoDi(s) === g.key));
+  const q = scan.trim().toLowerCase();
+  const serviziVis = servizi.filter(s => gruppoDi(s) === posGruppo && (!q || s.nome.toLowerCase().includes(q)));
+  const catProd = [...new Set(prodotti.map(p => p.categoria || 'Boutique'))];
+  const prodVis = prodotti.filter(p => (catBoutique ? p.categoria === catBoutique : true) && (!q || p.nome.toLowerCase().includes(q) || p.codiceBarra?.includes(q)));
+
+  // ── Carrello ──
+  const aggiungi = (riga: any) => {
+    const i = riga.rifId ? righe.findIndex(r => r.rifId === riga.rifId && r.prezzoCent === riga.prezzoCent) : -1;
+    if (i >= 0) setRighe(righe.map((x, j) => j === i ? { ...x, quantita: x.quantita + 1 } : x));
+    else setRighe([...righe, riga]);
+  };
+  const toccaServizio = (s: any) => {
+    if (s.prezzoDa || !(s.prezzo > 0)) { setPrezzoDa(s); setLibPrezzo(''); return; }
+    aggiungi({ tipo: 'servizio', rifId: s._id, descrizione: s.nome, reparto: s.reparto || 'parrucchiere', quantita: 1, prezzoCent: Math.round(s.prezzo * 100), prezzoListino: Math.round(s.prezzo * 100), scontoPerc: 0 });
+  };
+  const toccaProdotto = (p: any) => {
+    if (p.giacenza <= 0) { setScanMsg(`⚠️ ${p.nome}: esaurito in boutique`); return; }
+    aggiungi({ tipo: 'prodotto', rifId: p._id, descrizione: p.nome, reparto: 'abbigliamento', quantita: 1, prezzoCent: p.prezzoCent, prezzoListino: p.prezzoCent, scontoPerc: 0, prezzoAcquistoCent: p.prezzoAcquistoCent || 0 });
+    setScanMsg('');
+  };
+  const setQty = (i: number, d: number) => setRighe(righe.map((x, j) => j === i ? { ...x, quantita: Math.max(1, x.quantita + d) } : x));
+  const togli = (i: number) => setRighe(righe.filter((_, j) => j !== i));
+  const totale = righe.reduce((s, r) => s + r.prezzoCent * r.quantita, 0);
+  const applicaSconto = () => {
+    const p = Math.min(90, Math.max(0, Number(scPerc) || 0));
+    setRighe(righe.map(r => ({ ...r, scontoPerc: p, prezzoCent: Math.round((r.prezzoListino || r.prezzoCent) * (100 - p) / 100) })));
+  };
+
+  // ── Tastierino cassa libera (stile RT) ──
+  const digLib = (d: string) => {
+    if (libMode === 'sconto') { setLibSc(p => Math.min(90, p * 10 + Number(d))); return; }
+    setLibPrezzo(p => d === '.' ? (p.includes('.') ? p : p + '.') : (p + d).slice(0, 9));
+  };
+  const aggiungiLibera = () => {
+    const base = cent(libPrezzo);
+    if (base <= 0) return;
+    aggiungi({ tipo: 'libera', descrizione: libDesc.trim() || (posTab === 'parrucchiere' ? 'Servizio parrucchiere' : 'Voce libera'), reparto: posTab === 'parrucchiere' ? 'parrucchiere' : 'abbigliamento', quantita: libQty, prezzoCent: Math.round(base * (100 - libSc) / 100), prezzoListino: base, scontoPerc: libSc });
+    setLibPrezzo(''); setLibQty(1); setLibDesc(''); setLibSc(0); setLibMode('prezzo'); setLibero(false);
+  };
+
+  // ── Scan: barcode articolo / buono LUX / cortesia LHX ──
+  const scansione = async () => {
+    const code = scan.trim().replace(/['’‘`]/g, '-');
+    if (!code) return;
+    setScanMsg('');
+    try {
+      const { data: p } = await api.get(`/products/barcode/${code}`);
+      toccaProdotto(p); setScan(''); setScanMsg(`${p.nome} — ${euro(p.prezzoCent)}`); return;
+    } catch { /* non è un articolo */ }
+    if (/^lux-buono-/i.test(code)) {
+      try {
+        const { data: b } = await api.get(`/sales/buono/${encodeURIComponent(code)}`);
+        if (b.attivo && b.residuoCent > 0) { setBuonoCod(b.codice); setBuonoInfo(b); setScan(''); setScanMsg(`🎟 Buono ${b.codice} — copre ${euro(b.residuoCent)}`); return; }
+        setScanMsg(`Buono ${code} esaurito o non attivo`); return;
+      } catch { setScanMsg(`Buono ${code} non trovato`); return; }
+    }
+    if (/^lhx-?\d+$/i.test(code)) {
+      try {
+        const { data: v } = await api.get(`/sales/cortesia/${encodeURIComponent(code)}`);
+        setResV(v); setScan(''); caricaStorico(); return;
+      } catch { setScanMsg(`Codice cortesia ${code} non trovato`); return; }
+    }
+    setScanMsg(`Codice ${code} non trovato in boutique`);
+  };
+
+  // ── Buono in pagamento ──
+  const verificaBuono = async () => {
+    setErr('');
+    try {
+      const { data } = await api.get(`/sales/buono/${encodeURIComponent(buonoCod.trim())}`);
+      setBuonoInfo(data.attivo && data.residuoCent > 0 ? data : null);
+      if (!data.attivo || data.residuoCent <= 0) setErr('Buono esaurito');
+    } catch { setBuonoInfo(null); setErr('Buono non trovato'); }
+  };
+  const buonoCopre = buonoInfo ? Math.min(buonoInfo.residuoCent, totale) : 0;
+  const daIncassare = totale - buonoCopre;
+
+  // ── INCASSA: Contanti / POS → vendita + scontrino in coda RT ──
+  const incassa = async (metodo: 'contanti' | 'pos', battutaMano = false) => {
+    setErr('');
+    if (!righe.length) return setErr('Carrello vuoto');
+    const servSenzaOp = righe.some(r => (r.reparto === 'parrucchiere' || r.tipo === 'appuntamento') && !(r.operatore || vendOp));
+    if (servSenzaOp) return setErr('👩‍💼 Scegli l\'operatore — obbligatorio in parrucchiere');
+    const righeFin = righe.map(r => ({ ...r, operatore: r.operatore || vendOp }));
+    setBusy(true);
+    try {
+      const { data: v } = await api.post('/sales', { righe: righeFin, metodo, note: nota, clientId: clientId || undefined, codiceBuono: buonoInfo ? buonoCod.trim() : undefined });
+      let rtMsg = '';
+      if (battutaMano) {
+        await api.patch(`/sales/${v._id}/fiscale`, { stato: 'manuale' }).catch(() => {});
+        rtMsg = 'marcata "⌨ a mano" — scontrino già battuto';
+      } else if (can('rt_emetti')) {
+        try { await api.post('/printer/enqueue', { saleId: v._id }); rtMsg = 'scontrino in coda alla RT 🧾 (autorizzala dal ponte)'; }
+        catch { rtMsg = '⚠️ vendita registrata ma scontrino NON accodato — controlla il ponte'; }
+      } else rtMsg = 'registrata senza RT (permesso emissione mancante) — da battere';
+      setEsito({ v, rtMsg, resto: metodo === 'contanti' ? Math.max(0, cent(ricevuto) - daIncassare) : 0 });
+      setRighe([]); setNota(''); setClienteNome(''); setClientId(''); setBuonoCod(''); setBuonoInfo(null);
+      setRicevuto(''); setPay(''); setScPerc('');
+      sessionStorage.removeItem('lux_touch_draft');
+    } catch (e: any) { setErr(e?.response?.data?.message || 'Errore vendita'); }
+    finally { setBusy(false); }
+  };
+
+  // ── Azioni storico / documenti ──
+  const cortesia = async (v: any) => {
+    if (!confirm(`Stampare lo scontrino di CORTESIA (non fiscale) della vendita n. ${v.numero}?`)) return;
+    try { await api.post('/printer/cortesia', { saleId: v._id }); alert('Cortesia in coda alla RT 🎁'); }
+    catch (e: any) { alert(e?.response?.data?.message || 'Errore cortesia'); }
+  };
+  const stampaOra = async (v: any) => {
+    try { await api.post('/printer/enqueue', { saleId: v._id }); alert('Scontrino fiscale in coda alla RT 🧾'); caricaStorico(); }
+    catch (e: any) { alert(e?.response?.data?.message || 'Errore accodamento'); }
+  };
+  const storna = async (v: any) => {
+    const motivo = window.prompt(`Stornare la vendita n. ${v.numero} (${euro(v.totaleCent)})? Motivo:`, '') || '';
+    if (!motivo.trim()) return;
+    try { await api.post(`/sales/${v._id}/storno`, { motivo }); caricaStorico(); }
+    catch (e: any) { alert(e?.response?.data?.message || 'Errore storno'); }
+  };
+  const voidFiscale = async (v: any) => {
+    let zNum = String(v.rifFiscale?.zNum || '').trim();
+    if (!zNum) { zNum = (window.prompt(`VOID scontrino n. ${v.rifFiscale?.numero} — numero CHIUSURA Z di quel giorno (riga "Rif. Z" sullo scontrino):`, '') || '').trim(); if (!zNum) return; }
+    if (!confirm(`La RT stamperà il VOID dello scontrino n. ${v.rifFiscale?.numero}. Solo se la giornata NON è ancora chiusa (Z). Procedere?`)) return;
+    try { await api.post('/printer/annullo', { saleId: v._id, zNum }); alert('VOID in coda alla RT ⛔'); }
+    catch (e: any) { alert(e?.response?.data?.message || 'Errore VOID'); }
+  };
+  const resoRiga = async (v: any, i: number, modalita: 'cassa' | 'buono') => {
+    try {
+      const { data } = await api.post(`/sales/${v._id}/storno-riga`, { indice: i, quantita: 1, motivo: 'reso da cassa touch', modalita });
+      alert(modalita === 'buono' ? `Buono emesso: ${data?.buono?.codice || '—'}` : 'Reso registrato — importo uscito dalla cassa');
+      caricaStorico(); setResV(null);
+    } catch (e: any) { alert(e?.response?.data?.message || 'Errore reso'); }
+  };
+
+  const resto = Math.max(0, cent(ricevuto) - daIncassare);
+  const fisc = (v: any) => v.rifFiscale?.stato === 'emesso' ? `RT n. ${v.rifFiscale.numero}` : v.rifFiscale?.stato === 'manuale' ? '⌨ a mano' : v.stornata ? 'stornata' : '⏳ da battere';
+
   return (
-    <div className="touch-stub">
-      <h2>◍ Vendite</h2>
-      <p className="muted">Tessere listino, carrello e incasso — in costruzione.</p>
-      <p className="muted">Le vendite saranno registrate a nome di: <b>{op.nome}</b></p>
+    <div className="tvend">
+      {/* ── SINISTRA: ricerca + tessere ── */}
+      <div className="tvend-left">
+        <div className="row" style={{ gap: 10 }}>
+          <input className="tscan" placeholder="🔫 Cerca servizio, articolo, barcode, buono LUX o LHX…" value={scan}
+            onChange={e => setScan(e.target.value)} onKeyDown={e => e.key === 'Enter' && scansione()}
+            autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false} />
+          <div className="seg big">
+            <button className={posTab === 'parrucchiere' ? 'on' : ''} onClick={() => setPosTab('parrucchiere')}>Parrucchiere</button>
+            <button className={posTab === 'boutique' ? 'on' : ''} onClick={() => setPosTab('boutique')}>Boutique</button>
+          </div>
+        </div>
+        {scanMsg && <div className="tvend-scanmsg">{scanMsg}</div>}
+
+        {posTab === 'parrucchiere' ? (
+          <>
+            <div className="tchips">
+              {gruppiAttivi.map(g => (
+                <button key={g.key} className={`tchip ${posGruppo === g.key ? 'on' : ''}`} onClick={() => setPosGruppo(g.key)}>{g.label}</button>
+              ))}
+            </div>
+            <div className="ttiles">
+              {serviziVis.map(s => (
+                <button key={s._id} className="ttile" onClick={() => toccaServizio(s)}>
+                  <span className="ttile-nome">{s.nome}</span>
+                  <span className="ttile-prezzo">{s.prezzoDa ? `da ${(s.prezzo).toFixed(2)} €` : s.prezzo > 0 ? `${s.prezzo.toFixed(2)} €` : 'Su consulenza'}</span>
+                </button>
+              ))}
+              {!serviziVis.length && <div className="muted" style={{ padding: 20 }}>Nessun servizio in questo gruppo.</div>}
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="tchips">
+              <button className={`tchip ${!catBoutique ? 'on' : ''}`} onClick={() => setCatBoutique('')}>Tutte</button>
+              {catProd.map(c => <button key={c} className={`tchip ${catBoutique === c ? 'on' : ''}`} onClick={() => setCatBoutique(c)}>{c}</button>)}
+            </div>
+            <div className="ttiles">
+              {prodVis.map(p => (
+                <button key={p._id} className={`ttile ${p.giacenza <= 0 ? 'off' : ''}`} onClick={() => toccaProdotto(p)}>
+                  <span className="ttile-nome">{p.nome}</span>
+                  <span className="ttile-prezzo">{euro(p.prezzoCent)}</span>
+                  <small className="muted">{p.giacenza > 0 ? `stock ${p.giacenza}` : 'esaurito'}</small>
+                </button>
+              ))}
+            </div>
+          </>
+        )}
+
+        <div className="tvend-bottom">
+          <button className="tbtn" onClick={() => setLibero(true)}>＋ Cassa libera / tastierino</button>
+          <button className="tbtn" onClick={() => { setPay(''); setErr(''); const el = document.getElementById('buono-input') as HTMLInputElement; el?.focus(); }}>🎟 Buono LUX</button>
+          <button className="tbtn" onClick={caricaStorico}>🧾 Storico vendite</button>
+        </div>
+      </div>
+
+      {/* ── DESTRA: carrello ── */}
+      <aside className="tvend-cart">
+        <div className="trow between"><h3>Carrello</h3><span className="tag-sage">{righe.length} voci</span></div>
+        {clienteNome && <div className="muted small">👤 {clienteNome}</div>}
+        <div className="tcart-list">
+          {righe.map((r, i) => (
+            <div key={i} className="tcart-riga">
+              <div className="tcart-desc">
+                <b>{r.descrizione}</b>
+                <small>{euro(r.prezzoCent)} cad.{r.scontoPerc ? ` · −${r.scontoPerc}%` : ''}{r.operatore || vendOp ? ` · ${r.operatore || vendOp}` : ''}</small>
+              </div>
+              <div className="tcart-qty">
+                <button onClick={() => setQty(i, -1)}>−</button>
+                <b>{r.quantita}</b>
+                <button onClick={() => setQty(i, 1)}>＋</button>
+              </div>
+              <b className="tcart-imp">{euro(r.prezzoCent * r.quantita)}</b>
+              <button className="tcart-del" onClick={() => togli(i)}>✕</button>
+            </div>
+          ))}
+          {!righe.length && <div className="muted" style={{ padding: '18px 4px' }}>Tocca un servizio o un articolo per iniziare.</div>}
+        </div>
+
+        <div className="trow" style={{ gap: 8 }}>
+          <span className="muted small">Sconto % su tutto</span>
+          <input className="tnum" inputMode="numeric" value={scPerc} onChange={e => setScPerc(e.target.value.replace(/\D/g, '').slice(0, 2))} onBlur={applicaSconto} />
+          <select className="tselect sm" value={vendOp} onChange={e => setVendOp(e.target.value)}>
+            {operatori.map(o => <option key={o._id} value={o.nome}>{o.nome}</option>)}
+          </select>
+        </div>
+        <input className="tinput" id="buono-input" placeholder="🎟 Codice buono LUX-BUONO-…" value={buonoCod}
+          onChange={e => setBuonoCod(e.target.value)} onKeyDown={e => e.key === 'Enter' && verificaBuono()} />
+        {buonoInfo && <div className="tvend-buono">🎟 {buonoInfo.codice} copre {euro(buonoCopre)} <button className="linkbtn" onClick={() => { setBuonoInfo(null); setBuonoCod(''); }}>togli</button></div>}
+        <input className="tinput" placeholder="Nota (facoltativa)" value={nota} onChange={e => setNota(e.target.value)} />
+
+        <div className="ttotal">
+          <span>TOTALE DA PAGARE</span>
+          <b>{euro(daIncassare)}</b>
+          {buonoCopre > 0 && <small>di cui {euro(buonoCopre)} col buono</small>}
+        </div>
+        {err && <div className="alert err" style={{ margin: '8px 0 0' }}>{err}</div>}
+
+        <div className="tpay">
+          <button className="tpay-btn cash" disabled={!righe.length || busy} onClick={() => { setRicevuto(''); setErr(''); setPay('contanti'); }}>CONTANTI</button>
+          <button className="tpay-btn pos" disabled={!righe.length || busy} onClick={() => { setErr(''); setPay('pos'); }}>POS</button>
+        </div>
+        <button className="linkbtn" disabled={!righe.length || busy} onClick={() => incassa('contanti', true)}>
+          🧾 già battuto a mano sulla RT — registra senza stampare
+        </button>
+      </aside>
+
+      {/* ── Modale pagamento CONTANTI con resto ── */}
+      {pay && (
+        <div className="pk-overlay" onClick={() => setPay('')}>
+          <div className="tmodal" onClick={e => e.stopPropagation()}>
+            <h3>{pay === 'contanti' ? '💶 Incasso contanti' : '💳 Incasso POS'}</h3>
+            <div className="ttotal" style={{ margin: '8px 0' }}><span>DA PAGARE</span><b>{euro(daIncassare)}</b></div>
+            {pay === 'contanti' ? (
+              <>
+                <div className="tchips">
+                  {[10, 20, 50, 100].map(n => <button key={n} className="tchip" onClick={() => setRicevuto(String(n))}>{n} €</button>)}
+                  <button className="tchip" onClick={() => setRicevuto((daIncassare / 100).toFixed(2))}>Esatto</button>
+                </div>
+                <div className="tpay-display">Ricevuto: <b>{ricevuto ? `€ ${ricevuto}` : '—'}</b></div>
+                <div className="pk-pad" style={{ gridTemplateColumns: 'repeat(3,1fr)' }}>
+                  {'123456789'.split('').map(d => <button key={d} onClick={() => setRicevuto(r => (r + d).replace(/^0+(?=\d)/, ''))}>{d}</button>)}
+                  <button onClick={() => setRicevuto(r => r.includes('.') ? r : r + '.')}>,</button>
+                  <button onClick={() => setRicevuto(r => r + '0')}>0</button>
+                  <button onClick={() => setRicevuto(r => r.slice(0, -1))}>⌫</button>
+                </div>
+                <div className="tpay-resto">Resto: <b>{euro(resto)}</b></div>
+                <button className="tpay-btn cash wide" disabled={cent(ricevuto) < daIncassare || busy} onClick={() => incassa('contanti')}>
+                  ✓ INCASSA {euro(daIncassare)} — scontrino in coda RT
+                </button>
+              </>
+            ) : (
+              <button className="tpay-btn pos wide" disabled={busy} onClick={() => incassa('pos')}>
+                ✓ INCASSA {euro(daIncassare)} su POS — scontrino in coda RT
+              </button>
+            )}
+            <button className="linkbtn" style={{ marginTop: 10 }} onClick={() => setPay('')}>Annulla</button>
+          </div>
+        </div>
+      )}
+
+      {/* ── Esito vendita ── */}
+      {esito && (
+        <div className="pk-overlay">
+          <div className="tmodal" onClick={e => e.stopPropagation()}>
+            <h2 style={{ color: 'var(--forest)' }}>✓ Vendita n. {esito.v.numero}</h2>
+            <p><b>{euro(esito.v.totaleCent)}</b> · {esito.rtMsg}</p>
+            {esito.resto > 0 && <div className="tpay-resto big">RESTO: <b>{euro(esito.resto)}</b></div>}
+            <div className="tactions">
+              {can('vendita') && <button className="tbtn" onClick={() => cortesia(esito.v)}>🎁 Scontrino cortesia</button>}
+              <button className="tbtn primary big" onClick={() => setEsito(null)}>Nuova vendita →</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── Servizio "da X €" / su consulenza → importo a mano ── */}
+      {prezzoDa && (
+        <div className="pk-overlay" onClick={() => setPrezzoDa(null)}>
+          <div className="tmodal" onClick={e => e.stopPropagation()}>
+            <h3>{prezzoDa.nome}</h3>
+            <p className="muted">Prezzo {prezzoDa.prezzoDa ? `da ${prezzoDa.prezzo.toFixed(2)} €` : 'su consulenza'} — conferma l'importo:</p>
+            <div className="tpay-display"><b>{libPrezzo ? `€ ${libPrezzo}` : '—'}</b></div>
+            <div className="pk-pad">
+              {'123456789'.split('').map(d => <button key={d} onClick={() => digLib(d)}>{d}</button>)}
+              <button onClick={() => digLib('.')}>,</button>
+              <button onClick={() => digLib('0')}>0</button>
+              <button onClick={() => setLibPrezzo(p => p.slice(0, -1))}>⌫</button>
+            </div>
+            <button className="tbtn primary big" disabled={cent(libPrezzo) <= 0}
+              onClick={() => {
+                const c = cent(libPrezzo);
+                aggiungi({ tipo: 'servizio', rifId: prezzoDa._id, descrizione: prezzoDa.nome, reparto: prezzoDa.reparto || 'parrucchiere', quantita: 1, prezzoCent: c, prezzoListino: c, scontoPerc: 0 });
+                setPrezzoDa(null); setLibPrezzo('');
+              }}>Aggiungi {libPrezzo ? `— € ${libPrezzo}` : ''}</button>
+          </div>
+        </div>
+      )}
+
+      {/* ── Tastierino cassa libera ── */}
+      {libero && (
+        <div className="pk-overlay" onClick={() => setLibero(false)}>
+          <div className="tmodal" onClick={e => e.stopPropagation()}>
+            <h3>Cassa libera {posTab === 'parrucchiere' ? '· parrucchiere' : '· boutique'}</h3>
+            <input className="tinput" placeholder="Descrizione (facoltativa)" value={libDesc} onChange={e => setLibDesc(e.target.value)} />
+            <div className="tpay-display">
+              {libMode === 'sconto' ? <>Sconto: <b>{libSc}%</b></> : <>Prezzo: <b>{libPrezzo ? `€ ${libPrezzo}` : '—'}</b>{libQty > 1 ? ` × ${libQty}` : ''}</>}
+            </div>
+            <div className="pk-pad">
+              {'123456789'.split('').map(d => <button key={d} onClick={() => digLib(d)}>{d}</button>)}
+              <button onClick={() => digLib('.')}>,</button>
+              <button onClick={() => digLib('0')}>0</button>
+              <button onClick={() => { if (libMode === 'sconto') { setLibSc(Math.floor(libSc / 10)); } else setLibPrezzo(p => p.slice(0, -1)); }}>⌫</button>
+            </div>
+            <div className="tchips">
+              <button className="tchip" onClick={() => { const n = parseInt(libPrezzo, 10); if (n > 0) { setLibQty(Math.min(99, n)); setLibPrezzo(''); } }}>X qtà</button>
+              <button className={`tchip ${libMode === 'sconto' ? 'on' : ''}`} onClick={() => setLibMode(m => m === 'sconto' ? 'prezzo' : 'sconto')}>Sconto %</button>
+              <button className="tchip" onClick={() => { setLibPrezzo(''); setLibQty(1); setLibSc(0); setLibMode('prezzo'); }}>C</button>
+            </div>
+            <button className="tbtn primary big" disabled={cent(libPrezzo) <= 0} onClick={aggiungiLibera}>Aggiungi voce</button>
+          </div>
+        </div>
+      )}
+
+      {/* ── Storico vendite / reso / void ── */}
+      {storico && (
+        <div className="pk-overlay" onClick={() => { setStorico(null); setResV(null); }}>
+          <div className="tmodal wide" onClick={e => e.stopPropagation()}>
+            <h3>🧾 Ultime vendite</h3>
+            <div className="tstorico">
+              {storico.map(v => (
+                <div key={v._id} className="tstorico-row">
+                  <div>
+                    <b>#{v.numero}</b> — {v.righe?.map((r: any) => r.descrizione).join(', ').slice(0, 60)}
+                    <div className="muted small">{new Date(v.createdAt).toLocaleString('it-IT', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} · {v.metodo}{v.cassiere ? ` · ${v.cassiere}` : ''}</div>
+                  </div>
+                  <b>{euro(v.totaleCent)}</b>
+                  <span className={`tag-${v.rifFiscale?.stato === 'emesso' ? 'sage' : v.stornata ? 'off' : 'wait'}`}>{fisc(v)}</span>
+                  <div className="trow">
+                    {!v.stornata && v.rifFiscale?.stato === 'non_emesso' && can('rt_emetti') && <button className="tbtn" onClick={() => stampaOra(v)}>🖨 RT</button>}
+                    {can('vendita') && <button className="tbtn" onClick={() => cortesia(v)}>🎁</button>}
+                    {can('reso_cambio') && !v.stornata && <button className="tbtn" onClick={() => setResV(resV?._id === v._id ? null : v)}>⇄</button>}
+                    {can('storno') && !v.stornata && <button className="tbtn warn" onClick={() => storna(v)}>Storno</button>}
+                    {can('void') && v.rifFiscale?.stato === 'emesso' && <button className="tbtn danger" onClick={() => voidFiscale(v)}>⛔ VOID</button>}
+                  </div>
+                  {resV?._id === v._id && (
+                    <div className="tresbox">
+                      {v.righe.map((r: any, i: number) => r.stornata ? null : (
+                        <div key={i} className="tresrow">
+                          <span>{r.quantita}× {r.descrizione} — {euro(r.prezzoCent * r.quantita)}</span>
+                          <button className="tbtn warn" onClick={() => resoRiga(v, i, 'cassa')}>↩ rimborso cassa</button>
+                          <button className="tbtn" onClick={() => resoRiga(v, i, 'buono')}>🎟 buono cambio</button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ))}
+              {!storico.length && <div className="muted" style={{ padding: 16 }}>Nessuna vendita recente.</div>}
+            </div>
+            <button className="linkbtn" style={{ marginTop: 10 }} onClick={() => { setStorico(null); setResV(null); }}>Chiudi</button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -732,3 +732,54 @@ body.listening .chat-mini-avatar{box-shadow:0 0 0 5px rgba(213,186,125,.27);anim
 .tweek-hd{display:flex;justify-content:space-between;font-size:13px;color:var(--muted);margin-bottom:6px}
 .tappt.mini{position:static;margin-bottom:6px}
 @media(max-width:900px){.tweek{grid-template-columns:repeat(4,1fr)}}
+
+/* ── TOUCH: vendite ── */
+.tvend{display:flex;gap:16px;height:100%;min-height:0}
+.tvend-left{flex:1;display:flex;flex-direction:column;gap:10px;min-width:0}
+.tscan{height:52px;font-size:16px;padding:0 16px;border:2px solid var(--forest);border-radius:12px;flex:1;background:#fff}
+.tvend-scanmsg{font-size:13px;font-weight:600;color:var(--forest);padding:2px 4px}
+.tchips{display:flex;gap:8px;flex-wrap:wrap}
+.tchip{min-height:44px;padding:8px 16px;border-radius:11px;border:1.5px solid var(--line);background:#fff;font-weight:700;font-size:13.5px;cursor:pointer}
+.tchip.on{background:var(--forest);border-color:var(--forest);color:#fff}
+.ttiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;overflow:auto;flex:1;align-content:start;padding-bottom:6px}
+.ttile{min-height:86px;border-radius:14px;border:1.5px solid var(--line);background:#fff;display:flex;flex-direction:column;justify-content:space-between;padding:12px;cursor:pointer;text-align:left}
+.ttile:active{transform:scale(.97);border-color:var(--green)}
+.ttile.off{opacity:.5}
+.ttile-nome{font-weight:700;font-size:14.5px;line-height:1.2}
+.ttile-prezzo{font-weight:800;font-size:16px;color:var(--forest)}
+.tvend-bottom{display:flex;gap:8px;flex-wrap:wrap;padding-top:4px}
+.tvend-cart{width:370px;flex-shrink:0;background:#fff;border:1px solid var(--line);border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:8px;overflow:auto}
+.trow{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.trow.between{justify-content:space-between}
+.tcart-list{flex:0 1 auto;max-height:38vh;overflow:auto;border-bottom:1px solid var(--line);margin-bottom:4px}
+.tcart-riga{display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid #f0f0ea}
+.tcart-desc{flex:1;min-width:0}
+.tcart-desc b{font-size:13.5px;display:block}
+.tcart-desc small{font-size:11px;color:var(--muted)}
+.tcart-qty{display:flex;align-items:center;gap:6px}
+.tcart-qty button{width:34px;height:34px;border-radius:9px;border:1.5px solid var(--line);background:#fff;font-size:16px;font-weight:800;cursor:pointer}
+.tcart-imp{font-size:14px;min-width:64px;text-align:right}
+.tcart-del{width:30px;height:30px;border:0;background:transparent;color:var(--danger);font-size:15px;cursor:pointer}
+.tnum{width:56px;height:42px;border:1.5px solid var(--line);border-radius:10px;text-align:center;font-size:15px}
+.tinput{height:44px;border:1.5px solid var(--line);border-radius:10px;padding:0 12px;font-size:14px}
+.tselect.sm{height:44px;font-size:13.5px;max-width:150px}
+.tvend-buono{background:var(--sage);color:var(--sage-text);border-radius:10px;padding:8px 10px;font-size:13px;font-weight:700}
+.ttotal{background:var(--sage);border-radius:14px;padding:14px 16px;display:flex;flex-direction:column;gap:2px}
+.ttotal span{font-size:11px;letter-spacing:.8px;color:var(--sage-text)}
+.ttotal b{font-size:34px;color:var(--forest)}
+.ttotal small{color:var(--sage-text)}
+.tpay{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.tpay-btn{min-height:64px;border-radius:14px;border:0;font-size:19px;font-weight:900;letter-spacing:.5px;cursor:pointer}
+.tpay-btn:disabled{opacity:.4}
+.tpay-btn.cash{background:var(--forest);color:#fff}
+.tpay-btn.pos{background:var(--green);color:#fff}
+.tpay-btn.wide{grid-column:1/-1;width:100%;margin-top:8px}
+.tpay-display{font-size:17px;margin:6px 0}
+.tpay-resto{font-size:16px;color:var(--sage-text);font-weight:700}
+.tpay-resto.big{font-size:24px}
+.tstorico{max-height:60vh;overflow:auto}
+.tstorico-row{border-bottom:1px solid var(--line);padding:10px 0;display:flex;flex-direction:column;gap:6px}
+.tstorico-row>.trow{gap:6px}
+.tresbox{background:#faf8f2;border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:8px}
+.tresrow{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13.5px}
+@media(max-width:1100px){.tvend-cart{width:320px}.ttile{min-height:76px}}
