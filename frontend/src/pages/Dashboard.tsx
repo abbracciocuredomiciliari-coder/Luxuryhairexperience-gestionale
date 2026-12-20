@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../api';
+import { usePasskey } from '../context/Passkey';
 
 const fmtOra = (d: string) => new Date(d).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
 const euro = (c: number) => `€ ${(c / 100).toFixed(2).replace('.', ',')}`;
@@ -23,6 +24,16 @@ export default function Dashboard() {
   const [venditeOggi, setVenditeOggi] = useState<any[]>([]);
   const [movsOggi, setMovsOggi] = useState<any[]>([]);
   const [giornata, setGiornata] = useState<any | null>(null);
+  // 🔒 stealth cassa completa — IDENTICA alla pagina Cassa: bloccata = conta
+  // solo scontrini emessi/battuti a mano; PIN invisibile + Invio sblocca 30 min.
+  const { elev, conferma: confermaPin } = usePasskey();
+  const [cassaTick, setCassaTick] = useState(0);
+  const [cassaShowN, setCassaShowN] = useState(false);
+  const [cassaMsg, setCassaMsg] = useState('');
+  const cassaLocked = () => localStorage.getItem('lux_cassa_lock') === '1';
+  const cassaOk = cassaTick >= 0 && !cassaLocked() && Date.now() - Number(localStorage.getItem('lux_cassa_ts') || 0) < 30 * 60 * 1000;
+  const apriCassa = () => { localStorage.setItem('lux_cassa_ts', String(Date.now())); localStorage.removeItem('lux_cassa_lock'); setCassaTick(t => t + 1); };
+  const chiudiCassa = () => { localStorage.removeItem('lux_cassa_ts'); localStorage.setItem('lux_cassa_lock', '1'); setCassaTick(t => t + 1); };
 
   useEffect(() => {
     const oggiD = oggiStr();
@@ -37,11 +48,13 @@ export default function Dashboard() {
       setSettimana(futuri.length);
       setDaConfermare(futuri.filter((a: any) => a.stato === 'prenotato').length);
     }).catch(() => {});
-    // Chi ha fatto cosa — vendite e movimenti tracciati per operatore
+    // Chi ha fatto cosa — vendite e movimenti tracciati per operatore.
+    // Cassa bloccata → come nella pagina Cassa: solo scontrini emessi.
+    const par = cassaOk ? {} : { fiscali: '1' };
     api.get('/sales', { params: { from: oggiD, to: oggiD } }).then(r => setVenditeOggi(r.data || [])).catch(() => {});
-    api.get('/cash/movimenti', { params: { from: oggiD, to: oggiD } }).then(r => setMovsOggi(r.data || [])).catch(() => {});
-    api.get(`/cash/giornata/${oggiD}`).then(r => setGiornata(r.data)).catch(() => {});
-  }, []);
+    api.get('/cash/movimenti', { params: { from: oggiD, to: oggiD, ...par } }).then(r => setMovsOggi(r.data || [])).catch(() => {});
+    api.get(`/cash/giornata/${oggiD}`, { params: par }).then(r => setGiornata(r.data)).catch(() => {});
+  }, [cassaOk]);
 
   // Aggregati per operatore (cassiere = chi ha incassato sulla touch/registrato la vendita)
   const perOp: Record<string, { vendite: number; incassatoCent: number; appuntamenti: number; movimenti: number }> = {};
@@ -91,7 +104,28 @@ export default function Dashboard() {
           <p className="small mt muted">Sono contate le vendite e i movimenti registrati con il PIN personale sulla cassa touch; "gestionale" = operazioni fatte da questa postazione.</p>
         </div>
         <div className="mPanel">
-          <h3>▤ Cassa di oggi</h3>
+          <h3>▤ Cassa di oggi{' '}
+            {cassaOk
+              ? <button className="tcassa-lock open" style={{ float: 'right' }} onClick={chiudiCassa} title="Blocca: torna la vista solo scontrini emessi">🔓 completa <b>✕</b></button>
+              : <button className="tcassa-lock" style={{ float: 'right' }} onClick={() => {
+                  if (elev && !cassaLocked()) { apriCassa(); return; }
+                  setCassaShowN(v => !v); setCassaMsg('');
+                }} title="Cassa completa — PIN invisibile + Invio">🔒</button>}
+          </h3>
+          {cassaShowN && !cassaOk && (
+            <div className="muted small" style={{ marginBottom: 6 }}>
+              {cassaMsg || 'Funzione non disponibile'}
+              <input autoFocus type="text" autoComplete="off" data-lpignore="true" data-form-type="other"
+                style={{ opacity: 0, position: 'absolute', width: 1, height: 1, pointerEvents: 'none' }}
+                onKeyDown={async e => {
+                  if (e.key !== 'Enter') return;
+                  const pin = (e.target as HTMLInputElement).value; (e.target as HTMLInputElement).value = '';
+                  if (await confermaPin(pin)) { setCassaShowN(false); apriCassa(); }
+                  else setCassaMsg('Funzione non disponibile');
+                }} />
+            </div>
+          )}
+          {!cassaOk && <p className="muted small">Vista riservata: contano solo gli scontrini emessi o battuti a mano.</p>}
           <div className="dashgrid" style={{ gridTemplateColumns: 'repeat(3,1fr)' }}>
             <div className="stat"><span className="small">ENTRATE</span><strong style={{ color: 'var(--forest)' }}>{euro(giornata?.entrateCent || 0)}</strong></div>
             <div className="stat"><span className="small">USCITE</span><strong style={{ color: 'var(--danger, #b23)' }}>{euro(giornata?.usciteCent || 0)}</strong></div>
