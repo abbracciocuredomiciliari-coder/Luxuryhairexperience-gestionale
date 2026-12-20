@@ -127,7 +127,11 @@ export default function TouchCassa() {
         <div className="seg big">
           <button className={tab === 'movimenti' ? 'on' : ''} onClick={() => setTab('movimenti')}>Movimenti</button>
           <button className={tab === 'chiusura' ? 'on' : ''} onClick={() => setTab('chiusura')}>Chiusura giornata</button>
-          <button className={tab === 'storico' ? 'on' : ''} onClick={() => setTab('storico')}>Storico</button>
+          <button className={tab === 'storico' ? 'on' : ''} onClick={() => {
+            setTab('storico');
+            if (cassaOk && can('cassa_chiusura') && chiusure === null)
+              api.get('/cash/chiusure').then(r => setChiusure(r.data || [])).catch(() => setChiusure([]));
+          }}>Storico</button>
         </div>
       </div>
       {msg && <div className="alert err" style={{ marginTop: 8 }}>{msg}</div>}
@@ -206,6 +210,8 @@ export default function TouchCassa() {
         <div className="tlist">
           {!cassaOk ? (
             <p className="muted">Contenuto riservato — apri la cassa completa con il 🔒 in alto.</p>
+          ) : !can('cassa_chiusura') ? (
+            <p className="muted">Lo storico chiusure richiede il permesso "chiusura cassa" — chiedi al titolare di spuntarlo sulla tua scheda operatore.</p>
           ) : (chiusure || []).map(c => (
             <div key={c._id} className="tlist-row">
               <b>{new Date(c.giorno + 'T12:00:00').toLocaleDateString('it-IT', { weekday: 'short', day: '2-digit', month: '2-digit' })}</b>
@@ -215,7 +221,7 @@ export default function TouchCassa() {
               <b>{euro(c.entrateCent - c.usciteCent)}</b>
             </div>
           ))}
-          {cassaOk && !chiusure?.length && <div className="muted" style={{ padding: 20 }}>Nessuna chiusura registrata.</div>}
+          {cassaOk && can('cassa_chiusura') && chiusure && !chiusure.length && <div className="muted" style={{ padding: 20 }}>Nessuna chiusura registrata.</div>}
         </div>
       )}
 
