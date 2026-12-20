@@ -61,11 +61,13 @@ export default function TouchAppuntamenti() {
   }, [nuovo.serviceId, nuovo.data, nuovo.operatorId]);
 
   const servizioScelto = servizi.find(s => s._id === nuovo.serviceId);
-  const opsReparto = operatori.filter(o => o.attivo && (!servizioScelto || o.reparti?.includes(servizioScelto.reparto)));
+  // Gli operatori 'master' (titolare/admin) non prendono appuntamenti:
+  // niente colonna e niente scelta nei form — né qui né sul sito pubblico.
+  const opPren = (o: any) => o.attivo && !(o.permessi || []).includes('master');
+  const opsReparto = operatori.filter(o => opPren(o) && (!servizioScelto || o.reparti?.includes(servizioScelto.reparto)));
   const clientiFiltrati = clienti.filter(c => !cercaCli || `${c.firstName} ${c.lastName} ${c.phone || ''}`.toLowerCase().includes(cercaCli.toLowerCase()));
   const delGiorno = (g: Date | string) => appuntamenti.filter(a => dstr(new Date(a.data)) === (typeof g === 'string' ? g : dstr(g)));
-  const opsVista = operatori.filter(o => o.attivo);
-  const senzaOp = delGiorno(giorno).filter(a => !a.operator);
+  const opsVista = operatori.filter(opPren);
   const sovra = (a: any) => a.operator && appuntamenti.some(b =>
     b._id !== a._id && !['annullato', 'no_show'].includes(b.stato) &&
     String(b.operator?._id || b.operator) === String(a.operator?._id || a.operator) &&
@@ -175,7 +177,9 @@ export default function TouchAppuntamenti() {
             <button className={vista === 'giorno' ? 'on' : ''} onClick={() => setVista('giorno')}>Giorno</button>
             <button className={vista === 'settimana' ? 'on' : ''} onClick={() => setVista('settimana')}>Settimana</button>
           </div>
-          {can('appuntamenti') && <button className="tbtn primary" onClick={() => apriNuovo()}>＋ Appuntamento</button>}
+          <button className="tbtn primary" disabled={!can('appuntamenti')}
+            title={can('appuntamenti') ? '' : 'Serve il permesso "Agenda" — lo assegna il titolare'}
+            onClick={() => apriNuovo()}>＋ Appuntamento</button>
         </div>
       </div>
 
@@ -200,10 +204,12 @@ export default function TouchAppuntamenti() {
                 {delGiorno(giorno).filter(a => String(a.operator?._id || a.operator || '') === col.id).map(a => {
                   const { top, h } = block(a);
                   return (
-                    <div key={a._id} className={`tappt ${TAG[a.stato]?.c || ''}`} style={{ top, height: h }}
+                    <div key={a._id} className={`tappt ${TAG[a.stato]?.c || ''}${h < 50 ? ' short' : ''}`} style={{ top, height: h }}
                       onClick={e => { e.stopPropagation(); setSel(a); }}>
-                      <b>{a.client?.firstName} {a.client?.lastName}</b>
-                      <small>{fmtOra(a.data)} · {a.service?.nome || a.note || 'Da definire'}{sovra(a) ? ' ↔' : ''}</small>
+                      {h < 50
+                        ? <b>{fmtOra(a.data)} {a.client?.firstName} — {a.service?.nome || a.note || '—'}{sovra(a) ? ' ↔' : ''}</b>
+                        : <><b>{a.client?.firstName} {a.client?.lastName}</b>
+                          <small>{fmtOra(a.data)} · {a.service?.nome || a.note || 'Da definire'}{sovra(a) ? ' ↔' : ''}</small></>}
                     </div>
                   );
                 })}
@@ -271,20 +277,19 @@ export default function TouchAppuntamenti() {
                 </div>
               </>
             ) : (
+              <>
               <div className="tactions">
-                {can('vendita') && !['completato', 'annullato', 'no_show'].includes(sel.stato) && (
-                  <button className="tbtn primary big" onClick={() => passaAlPagamento(sel)}>💶 PASSA AL PAGAMENTO →</button>
+                {!['completato', 'annullato', 'no_show'].includes(sel.stato) && (
+                  <button className="tbtn primary big" disabled={!can('vendita')} onClick={() => passaAlPagamento(sel)}>💶 PASSA AL PAGAMENTO →</button>
                 )}
-                {can('appuntamenti') && (
-                  <>
-                    {sel.stato === 'prenotato' && <button className="tbtn ok" onClick={() => setStato(sel, 'confermato')}>✓ Conferma</button>}
-                    {sel.stato === 'confermato' && <button className="tbtn" onClick={() => setStato(sel, 'completato')}>Completato</button>}
-                    <button className="tbtn" onClick={() => apriMove(sel)}>✏️ Modifica / sposta</button>
-                    {!['annullato', 'no_show'].includes(sel.stato) && <button className="tbtn warn" onClick={() => setStato(sel, 'annullato')}>Annulla</button>}
-                    <button className="tbtn danger" onClick={() => elimina(sel)}>🗑 Elimina</button>
-                  </>
-                )}
+                {sel.stato === 'prenotato' && <button className="tbtn ok" disabled={!can('appuntamenti')} onClick={() => setStato(sel, 'confermato')}>✓ Conferma</button>}
+                {sel.stato === 'confermato' && <button className="tbtn" disabled={!can('appuntamenti')} onClick={() => setStato(sel, 'completato')}>Completato</button>}
+                <button className="tbtn" disabled={!can('appuntamenti')} onClick={() => apriMove(sel)}>✏️ Modifica / sposta</button>
+                {!['annullato', 'no_show'].includes(sel.stato) && <button className="tbtn warn" disabled={!can('appuntamenti')} onClick={() => setStato(sel, 'annullato')}>Annulla</button>}
+                <button className="tbtn danger" disabled={!can('appuntamenti')} onClick={() => elimina(sel)}>🗑 Elimina</button>
               </div>
+              {!can('appuntamenti') && <p className="muted small" style={{ marginTop: 6 }}>Le azioni sono disattivate: serve il permesso "Agenda: crea/modifica" — lo spunta il titolare sulla tua scheda operatore.</p>}
+              </>
             )}
             <button className="linkbtn" style={{ marginTop: 12 }} onClick={() => { setSel(null); setMove(false); }}>Chiudi</button>
           </div>

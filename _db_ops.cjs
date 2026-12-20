@@ -19,11 +19,14 @@ const script = mode === 'list'
   ? `db.operators.find({}, {nome:1, permessi:1, attivo:1, pinHash:1}).forEach(o => print(o._id, "|", o.nome, "| attivo:", o.attivo, "| pinSet:", !!o.pinHash, "| permessi:", JSON.stringify(o.permessi||[])))`
   : mode === 'create-master'
   ? `const e = db.operators.findOne({nome: ${JSON.stringify(name)}}); if (e) { print("esiste gia:", e._id); } else { db.operators.insertOne({nome: ${JSON.stringify(name)}, reparti: ["parrucchiere","estetica","unghie","altro"], attivo: true, prenotabile: false, mostraSito: false, permessi: ["master"], ordine: 0, descrizione: "", assenze: [], createdAt: new Date()}); print("creato"); }`
-  : `const r = db.operators.updateMany({nome: ${JSON.stringify(name)}}, {$set: {permessi: ["master"], attivo: true}}); print("matched:", r.matchedCount, "modified:", r.modifiedCount); db.operators.find({nome: ${JSON.stringify(name)}}).forEach(o => print(o.nome, "| pinSet:", !!o.pinHash, "| permessi:", JSON.stringify(o.permessi)))`;
+  : mode === 'master'
+  ? `const r = db.operators.updateMany({nome: ${JSON.stringify(name)}}, {$set: {permessi: ["master"], attivo: true, prenotabile: false, mostraSito: false}}); print("matched:", r.matchedCount, "modified:", r.modifiedCount)`
+  : `const r = db.operators.updateMany({nome: ${JSON.stringify(name)}}, {$set: {prenotabile: false, mostraSito: false}}); print("matched:", r.matchedCount, "modified:", r.modifiedCount)`;
 
 const conn = new Client();
 conn.on('ready', () => {
-  const cmd = `mongosh luxury_gestionale --quiet --eval '${script.replace(/'/g, "'\\''")}'`;
+  const b64 = Buffer.from(script).toString('base64');
+  const cmd = `echo ${b64} | base64 -d | mongosh luxury_gestionale --quiet`;
   conn.exec(`bash -lc ${JSON.stringify(cmd)}`, (err, stream) => {
     if (err) { console.error(err); conn.end(); return; }
     stream.on('data', d => process.stdout.write(d));

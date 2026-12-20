@@ -821,3 +821,8 @@ body.listening .chat-mini-avatar{box-shadow:0 0 0 5px rgba(213,186,125,.27);anim
 .tcdrop{position:absolute;top:48px;left:0;right:0;background:#fff;border:1.5px solid var(--forest);border-radius:12px;z-index:30;box-shadow:0 10px 30px rgba(0,0,0,.18);overflow:hidden}
 .tcdrop-item{display:block;width:100%;text-align:left;padding:13px 14px;border:0;border-bottom:1px solid var(--line);background:#fff;font-size:15px;cursor:pointer}
 .tcdrop-item:active{background:var(--sage)}
+
+/* ── TOUCH: blocchi agenda corti (30 min) — tutto su una riga ── */
+.tappt.short{padding:4px 8px;display:flex;align-items:center}
+.tappt.short b{font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tappt{overflow:hidden}

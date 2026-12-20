@@ -74,7 +74,7 @@ export default function Agenda() {
   }, [nuovo.serviceId, nuovo.data, nuovo.operatorId]);
 
   const servizioScelto = servizi.find(s => s._id === nuovo.serviceId);
-  const opsReparto = operatori.filter(o => o.attivo && (!servizioScelto || o.reparti?.includes(servizioScelto.reparto)));
+  const opsReparto = operatori.filter(o => o.attivo && !(o.permessi || []).includes('master') && (!servizioScelto || o.reparti?.includes(servizioScelto.reparto)));
   const clientiFiltrati = clienti.filter(c => !cercaCli || `${c.firstName} ${c.lastName} ${c.email}`.toLowerCase().includes(cercaCli.toLowerCase()));
   const delGiorno = (g: Date | string) => appuntamenti.filter(a => dstr(new Date(a.data)) === (typeof g === 'string' ? g : dstr(g)));
 
@@ -174,7 +174,10 @@ export default function Agenda() {
     else setMese(new Date(mese.getFullYear(), mese.getMonth() + n, 1));
   };
 
-  const opsVista = operatori.filter(o => o.attivo && (!fReparto || o.reparti?.includes(fReparto)) && (!fOperatore || o._id === fOperatore));
+  // Gli operatori 'master' (titolare/admin) non prendono appuntamenti: niente
+  // colonna né scelta — restano per gestione e permessi.
+  const opPren = (o: any) => o.attivo && !(o.permessi || []).includes('master');
+  const opsVista = operatori.filter(o => opPren(o) && (!fReparto || o.reparti?.includes(fReparto)) && (!fOperatore || o._id === fOperatore));
   const senzaOp = delGiorno(giorno).filter(a => !a.operator);
 
   return (
@@ -204,7 +207,7 @@ export default function Agenda() {
           </select>
           <select value={fOperatore} onChange={e => setFOperatore(e.target.value)}>
             <option value="">Tutti gli operatori</option>
-            {operatori.filter(o => o.attivo && (!fReparto || o.reparti?.includes(fReparto))).map(o => <option key={o._id} value={o._id}>{o.nome}</option>)}
+            {operatori.filter(o => opPren(o) && (!fReparto || o.reparti?.includes(fReparto))).map(o => <option key={o._id} value={o._id}>{o.nome}</option>)}
           </select>
           <button className="btn" onClick={() => setForm(v => !v)}>＋ Appuntamento</button>
         </div>
@@ -422,7 +425,7 @@ export default function Agenda() {
               <label className="small">Durata min <input type="number" min={10} step={15} style={{ width: 70 }} value={moveDur} onChange={e => setMoveDur(e.target.value)} /></label>
               <label className="small">Operatore <select value={moveOp} onChange={e => setMoveOp(e.target.value)}>
                 <option value="">— da assegnare —</option>
-                {operatori.filter(o => o.attivo).map(o => <option key={o._id} value={o._id}>{o.nome}</option>)}
+                {operatori.filter(opPren).map(o => <option key={o._id} value={o._id}>{o.nome}</option>)}
               </select></label>
               <input placeholder="Note" style={{ flex: 1, minWidth: 160 }} value={moveNote} onChange={e => setMoveNote(e.target.value)} />
               <button className="btn sm" onClick={() => salvaMove(sel)}>💾 Salva modifiche</button>
