@@ -71,6 +71,12 @@ function Shell({ children }: { children: React.ReactNode }) {
       setGate((r.data || []).some((o: any) => o.pinSet) ? 'pin' : 'open')
     ).catch(() => setGate('open'));
   }, []);
+  // Token operatore scaduto lato server → torna al tastierino PIN
+  useEffect(() => {
+    const h = () => { setOp(null); setOpSess(null); setGate('pin'); };
+    window.addEventListener('lux:op-expired', h);
+    return () => window.removeEventListener('lux:op-expired', h);
+  }, []);
   if (!user) return <Navigate to="/gestionale/login" replace />;
   if (gate === 'loading') return <div className="management" />;
   if (gate === 'pin') return (

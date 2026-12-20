@@ -51,7 +51,12 @@ export default function Operatori() {
   };
 
   const salva = async (o: any) => {
-    await api.put(`/operators/${o._id}`, o); setEdit(null); carica();
+    setErr('');
+    try {
+      await api.put(`/operators/${o._id}`, o); setEdit(null); carica();
+    } catch (e: any) {
+      setErr(e?.response?.data?.message || 'Errore salvataggio — riprova');
+    }
   };
   // PIN personale cassa touch: lo decide il titolare, l'operatore non lo vede qui
   const salvaPin = async (o: any, rimuovi = false) => {
@@ -62,7 +67,8 @@ export default function Operatori() {
     } catch (e: any) { setErr(e?.response?.data?.message || 'Errore PIN'); }
   };
   const toggleAttivo = async (o: any) => {
-    await api.put(`/operators/${o._id}`, { attivo: !o.attivo }); carica();
+    try { await api.put(`/operators/${o._id}`, { attivo: !o.attivo }); carica(); }
+    catch (e: any) { setErr(e?.response?.data?.message || 'Errore'); }
   };
   const elimina = async (o: any) => {
     if (!confirm(`Eliminare definitivamente ${o.nome}?`)) return;

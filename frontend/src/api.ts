@@ -25,9 +25,12 @@ api.interceptors.response.use(
     const url = String(err?.config?.url || '');
     // Sblocco passkey scaduto o revocato (es. passkey cambiata): il token
     // salvato non vale più — lo butto e il provider riapre il PIN da solo.
-    // Sessione operatore scaduta (token PIN 12h): la butto → al prossimo
-    // giro di pagina riappare il tastierino di identificazione.
-    if (err?.response?.data?.opExpired) sessionStorage.removeItem('lux_touch_op');
+    // Sessione operatore scaduta (token PIN 12h): la butto e avviso le shell
+    // così il tastierino di identificazione riappare SUBITO.
+    if (err?.response?.data?.opExpired) {
+      sessionStorage.removeItem('lux_touch_op');
+      window.dispatchEvent(new Event('lux:op-expired'));
+    }
     if (err?.response?.status === 403 && err?.response?.data?.locked) {
       localStorage.removeItem('lux_elev');
       window.dispatchEvent(new Event('lux:locked'));

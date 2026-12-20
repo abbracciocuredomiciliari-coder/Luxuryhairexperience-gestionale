@@ -14,6 +14,12 @@ export default function TouchShell() {
   const [op, setOp] = useState<TouchOp | null>(getOp);
   const [ora, setOra] = useState(new Date());
   useEffect(() => { const t = setInterval(() => setOra(new Date()), 20000); return () => clearInterval(t); }, []);
+  // Token operatore scaduto lato server → torna al tastierino PIN
+  useEffect(() => {
+    const h = () => { setOp(null); setOpSess(null); };
+    window.addEventListener('lux:op-expired', h);
+    return () => window.removeEventListener('lux:op-expired', h);
+  }, []);
 
   if (!user) return <Navigate to="/gestionale/login" replace />;
 
