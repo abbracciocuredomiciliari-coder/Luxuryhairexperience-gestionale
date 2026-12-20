@@ -26,7 +26,7 @@ export default function TouchCassa() {
   // 🔒 stealth cassa completa (identico al desktop: lux_cassa_ts 30min + lux_cassa_lock)
   const [cassaTick, setCassaTick] = useState(0);
   const [cassaShowN, setCassaShowN] = useState(false);
-  const [cassaMsg, setCassaMsg] = useState('');
+
   const cassaLocked = () => localStorage.getItem('lux_cassa_lock') === '1';
   const cassaOk = cassaTick >= 0 && !cassaLocked() && Date.now() - Number(localStorage.getItem('lux_cassa_ts') || 0) < 30 * 60 * 1000;
   const apriCassa = () => { localStorage.setItem('lux_cassa_ts', String(Date.now())); localStorage.removeItem('lux_cassa_lock'); setCassaTick(t => t + 1); };
@@ -94,31 +94,26 @@ export default function TouchCassa() {
         <div className="tkpi"><span>Uscite oggi</span><b className="neg">{euro(uscite)}</b></div>
         <div className="tkpi"><span>Saldo</span><b>{euro(entrate - uscite)}</b></div>
         {giornata?.chiusura && <div className="tkpi ok"><span>Giornata</span><b>Chiusa ✓</b></div>}
-        <div className="tkpi lock" title={cassaOk ? 'Cassa completa attiva — ✕ per richiudere' : 'Vista solo scontrini emessi — PIN invisibile + Invio per aprire'}>
+        <div className="tkpi lock">
           {cassaOk ? (
-            <button className="tcassa-lock open" onClick={chiudiCassa}>🔓 completa <b>✕</b></button>
+            <button className="tcassa-lock open" onClick={chiudiCassa}>🔓 <b>✕</b></button>
           ) : (
             <button className="tcassa-lock" onClick={() => {
               if (elev && !cassaLocked()) { apriCassa(); return; }
-              setCassaShowN(v => !v); setCassaMsg('');
+              setCassaShowN(v => !v);
             }}>🔒</button>
           )}
         </div>
       </div>
       {cassaShowN && !cassaOk && (
-        <div className="muted small" style={{ padding: '2px 6px' }}>
-          {cassaMsg || 'Funzione non disponibile'}
-          <input autoFocus type="text" autoComplete="off" data-lpignore="true" data-form-type="other"
-            style={{ opacity: 0, position: 'absolute', width: 1, height: 1, pointerEvents: 'none' }}
-            onKeyDown={async e => {
-              if (e.key !== 'Enter') return;
-              const pin = (e.target as HTMLInputElement).value; (e.target as HTMLInputElement).value = '';
-              if (await confermaPin(pin)) { setCassaShowN(false); apriCassa(); }
-              else setCassaMsg('Funzione non disponibile');
-            }} />
-        </div>
+        <input autoFocus type="text" autoComplete="off" data-lpignore="true" data-form-type="other"
+          style={{ opacity: 0, position: 'absolute', width: 1, height: 1, pointerEvents: 'none' }}
+          onKeyDown={async e => {
+            if (e.key !== 'Enter') return;
+            const pin = (e.target as HTMLInputElement).value; (e.target as HTMLInputElement).value = '';
+            if (await confermaPin(pin)) { setCassaShowN(false); apriCassa(); }
+          }} />
       )}
-      {!cassaOk && <p className="muted small">Vista riservata: i totali contano solo gli scontrini emessi o battuti a mano. {cassaShowN ? '' : ''}</p>}
 
       {/* ── Azioni grandi ── */}
       <div className="tcassa-actions">

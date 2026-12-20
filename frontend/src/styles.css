@@ -373,6 +373,7 @@ a.servizio-card:hover { border-color: var(--forest); }
 .pbtn.red   { background: #c0392b; color: #fff; }
 .pbtn.green { background: #2e7d32; color: #fff; }
 .pbtn.grey  { background: #e8e4da; color: #4a4a4a; }
+.pbtn.sm    { padding: 4px 7px; font-size: 11px; }
 
 .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin-bottom: 16px; }
 .kpi { background: white; border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
@@ -793,8 +794,8 @@ body.listening .chat-mini-avatar{box-shadow:0 0 0 5px rgba(213,186,125,.27);anim
 .tkpi.ok{background:var(--sage)}
 .pos{color:var(--forest)}.neg{color:var(--danger,#b23)}
 .tkpi.lock{flex:0 0 auto;min-width:0;padding:8px}
-.tcassa-lock{height:100%;min-height:52px;min-width:80px;border-radius:10px;border:1.5px solid var(--line);background:#fff;font-size:20px;cursor:pointer}
-.tcassa-lock.open{background:var(--sage);color:var(--forest);font-weight:800;font-size:15px}
+.tcassa-lock{height:100%;min-height:34px;min-width:44px;border-radius:8px;border:1.5px solid var(--line);background:#fff;font-size:15px;cursor:pointer}
+.tcassa-lock.open{background:var(--sage);color:var(--forest);font-weight:800;font-size:13px}
 .tcassa-lock.open b{color:var(--danger,#b23);margin-left:6px}
 .tcassa-actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .taction{min-height:60px;padding:0 26px;border-radius:14px;border:0;font-size:17px;font-weight:900;cursor:pointer}

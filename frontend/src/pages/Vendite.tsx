@@ -892,14 +892,13 @@ export default function Vendite() {
         {dabOk
           ? <>
               <button className={`pbtn ${fFisc === 'pendenti' ? 'blue' : 'grey'}`} onClick={() => setFFisc('pendenti')}>⏳ da battere{nPendenti ? ` (${nPendenti})` : ''}</button>
-              <button className="pbtn red" title="Blocca subito: torna lucchetto"
-                onClick={chiudiDab}>✕</button>
+              <button className="pbtn red sm" onClick={chiudiDab}>✕</button>
             </>
           : <>
-              <button className="pbtn grey" title="Protetto" onClick={() => {
+              <button className="pbtn grey sm" onClick={() => {
                 if (elev && !dabLocked()) { apriDab(); return; } // mai chiuso a mano: la sessione riapre i 30min
                 if (lockMsg) { setShowN(v => !v); return; } // secondo click → mostra/nasconde il conteggio
-                setLockMsg('Funzione non disponibile'); setStealthPin('');
+                setLockMsg(' '); setStealthPin('');
                 stealthRef.current?.focus(); // input già nel DOM: il primo tasto si perde mai
               }}>🔒{lockMsg && showN && nPendenti ? ` (${nPendenti})` : ''}</button>
               {/* Input PIN invisibile SEMPRE nel DOM: al primo click del lucchetto
@@ -914,7 +913,6 @@ export default function Vendite() {
                 }}
                 onBlur={() => { setLockMsg(''); setShowN(false); setStealthPin(''); }}
                 style={{ width: 1, height: 1, opacity: 0.02, border: 'none', padding: 0, position: 'absolute' }} />
-              {lockMsg && <span className="muted small">{lockMsg}</span>}
             </>}
       </div>
       <table className="tbl">

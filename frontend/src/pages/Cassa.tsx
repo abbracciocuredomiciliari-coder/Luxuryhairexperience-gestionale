@@ -20,7 +20,7 @@ export default function Cassa() {
   const [rtJob, setRtJob] = useState<any | null>(null);
 
   // 🔒 Cassa completa: di default contano SOLO gli scontrini emessi/battuti a
-  // mano. Lucchetto → "Funzione non disponibile" → passkey invisibile + Invio
+  // mano. Lucchetto → click silenzioso → passkey invisibile + Invio
   // → cassa completa per 30 minuti, poi si richiude da sola.
   const [cassaMsg, setCassaMsg] = useState('');
   const [cassaShowN, setCassaShowN] = useState(false); // 2° click 🔒 → mostra quante vendite non battute
@@ -134,15 +134,15 @@ export default function Cassa() {
           </div>
           {cassaOk
             ? <span className="row" style={{ gap: 4 }}>
-                <span className="tag" style={{ background: '#eef2ea', color: '#5c6e62' }} title="Cassa completa — tutti gli incassi, anche senza scontrino (30 min)">🔓 completa</span>
-                <button className="pbtn red" title="Blocca subito: torna la vista solo scontrini emessi"
+                <span className="tag" style={{ background: '#eef2ea', color: '#5c6e62' }}>🔓</span>
+                <button className="pbtn red sm"
                   onClick={chiudiCassa}>✕</button>
               </span>
             : <>
-                <button className="pbtn grey" title="Protetto" onClick={() => {
+                <button className="pbtn grey sm" onClick={() => {
                   if (elev && !cassaLocked()) { apriCassa(); return; } // mai chiusa a mano: la sessione riapre i 30min
                   if (cassaMsg) { setCassaShowN(v => !v); return; } // 2° click → mostra/nasconde il numero
-                  setCassaMsg('Funzione non disponibile'); setCassaPin('');
+                  setCassaMsg(' '); setCassaPin('');
                   cassaPinRef.current?.focus();
                 }}>🔒{cassaMsg && cassaShowN && nNascoste ? ` (${nNascoste})` : ''}</button>
                 {/* PIN invisibile sempre nel DOM: il primo tasto digitato non si perde */}
@@ -156,14 +156,11 @@ export default function Cassa() {
                   }}
                   onBlur={() => { setCassaMsg(''); setCassaShowN(false); setCassaPin(''); }}
                   style={{ width: 1, height: 1, opacity: 0.02, border: 'none', padding: 0, position: 'absolute' }} />
-                {cassaMsg && <span className="muted small">{cassaMsg}</span>}
               </>}
         </div>
         <input type="date" value={giorno} onChange={e => setGiorno(e.target.value)} className="datepick" />
       </div>
-      {!cassaOk && giornata && (
-        <p className="muted small" style={{ marginTop: -8 }}>Vista riservata: i totali contano solo gli scontrini emessi o battuti a mano.</p>
-      )}
+
       {msg && <div className="err mb">{msg}</div>}
 
       {giornata && (

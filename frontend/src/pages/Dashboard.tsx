@@ -29,7 +29,7 @@ export default function Dashboard() {
   const { elev, conferma: confermaPin } = usePasskey();
   const [cassaTick, setCassaTick] = useState(0);
   const [cassaShowN, setCassaShowN] = useState(false);
-  const [cassaMsg, setCassaMsg] = useState('');
+
   const cassaLocked = () => localStorage.getItem('lux_cassa_lock') === '1';
   const cassaOk = cassaTick >= 0 && !cassaLocked() && Date.now() - Number(localStorage.getItem('lux_cassa_ts') || 0) < 30 * 60 * 1000;
   const apriCassa = () => { localStorage.setItem('lux_cassa_ts', String(Date.now())); localStorage.removeItem('lux_cassa_lock'); setCassaTick(t => t + 1); };
@@ -109,23 +109,18 @@ export default function Dashboard() {
               ? <button className="tcassa-lock open" style={{ float: 'right' }} onClick={chiudiCassa} title="Blocca: torna la vista solo scontrini emessi">🔓 completa <b>✕</b></button>
               : <button className="tcassa-lock" style={{ float: 'right' }} onClick={() => {
                   if (elev && !cassaLocked()) { apriCassa(); return; }
-                  setCassaShowN(v => !v); setCassaMsg('');
-                }} title="Cassa completa — PIN invisibile + Invio">🔒</button>}
+                  setCassaShowN(v => !v);
+                }}>🔒</button>}
           </h3>
           {cassaShowN && !cassaOk && (
-            <div className="muted small" style={{ marginBottom: 6 }}>
-              {cassaMsg || 'Funzione non disponibile'}
-              <input autoFocus type="text" autoComplete="off" data-lpignore="true" data-form-type="other"
-                style={{ opacity: 0, position: 'absolute', width: 1, height: 1, pointerEvents: 'none' }}
-                onKeyDown={async e => {
-                  if (e.key !== 'Enter') return;
-                  const pin = (e.target as HTMLInputElement).value; (e.target as HTMLInputElement).value = '';
-                  if (await confermaPin(pin)) { setCassaShowN(false); apriCassa(); }
-                  else setCassaMsg('Funzione non disponibile');
-                }} />
-            </div>
+            <input autoFocus type="text" autoComplete="off" data-lpignore="true" data-form-type="other"
+              style={{ opacity: 0, position: 'absolute', width: 1, height: 1, pointerEvents: 'none' }}
+              onKeyDown={async e => {
+                if (e.key !== 'Enter') return;
+                const pin = (e.target as HTMLInputElement).value; (e.target as HTMLInputElement).value = '';
+                if (await confermaPin(pin)) { setCassaShowN(false); apriCassa(); }
+              }} />
           )}
-          {!cassaOk && <p className="muted small">Vista riservata: contano solo gli scontrini emessi o battuti a mano.</p>}
           <div className="dashgrid" style={{ gridTemplateColumns: 'repeat(3,1fr)' }}>
             <div className="stat"><span className="small">ENTRATE</span><strong style={{ color: 'var(--forest)' }}>{euro(giornata?.entrateCent || 0)}</strong></div>
             <div className="stat"><span className="small">USCITE</span><strong style={{ color: 'var(--danger, #b23)' }}>{euro(giornata?.usciteCent || 0)}</strong></div>
