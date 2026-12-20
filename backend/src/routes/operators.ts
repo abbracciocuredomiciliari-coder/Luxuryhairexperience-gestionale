@@ -2,6 +2,7 @@ import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import Operator from '../models/Operator';
 import Appointment from '../models/Appointment';
+import SalonConfig from '../models/SalonConfig';
 import { requireAuth, requirePower, signOp } from '../middleware/auth';
 
 const router = Router();
@@ -34,6 +35,17 @@ router.post('/identify', requireAuth, async (req, res) => {
         token: signOp(o as any),
       });
     }
+  }
+  // Nessun PIN operatore corrisponde → prova la MASTER key della Sicurezza:
+  // il titolare entra come l'operatore marcato 'master' (o come Titolare se
+  // non esiste ancora), con permessi pieni su tutto.
+  const cfg = await SalonConfig.findOne();
+  if (cfg?.masterHash && await bcrypt.compare(pin, cfg.masterHash)) {
+    const mo = await Operator.findOne({ attivo: true, permessi: 'master' });
+    const master = mo
+      ? { _id: mo._id, nome: mo.nome, permessi: ['master'] }
+      : { _id: 'master', nome: 'Titolare', permessi: ['master'] };
+    return res.json({ op: master, token: signOp(master) });
   }
   return res.status(401).json({ message: 'PIN non riconosciuto' });
 });
