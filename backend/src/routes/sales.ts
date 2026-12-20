@@ -15,7 +15,9 @@ const nuovoCodiceBuono = () => `LUX-BUONO-${crypto.randomBytes(3).toString('hex'
 const router = Router();
 router.use(requireAuth);
 
-// GET /api/sales?from=&to=
+// GET /api/sales?from=&to=&fiscali=1
+// fiscali=1 → solo vendite con documento fiscale emesso o battuto a mano
+// (vista "riservata": stesso filtro dei movimenti di cassa).
 router.get('/', async (req, res) => {
   const { from, to } = req.query;
   const q: any = {};
@@ -24,6 +26,7 @@ router.get('/', async (req, res) => {
     if (from) q.createdAt.$gte = new Date(`${from}T00:00:00`);
     if (to) q.createdAt.$lte = new Date(`${to}T23:59:59.999`);
   }
+  if (req.query.fiscali) q['rifFiscale.stato'] = { $in: ['emesso', 'manuale'] };
   res.json(await Sale.find(q).populate('client', 'firstName lastName').sort({ numero: -1 }).limit(300));
 });
 

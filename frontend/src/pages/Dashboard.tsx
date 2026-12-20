@@ -51,7 +51,7 @@ export default function Dashboard() {
     // Chi ha fatto cosa — vendite e movimenti tracciati per operatore.
     // Cassa bloccata → come nella pagina Cassa: solo scontrini emessi.
     const par = cassaOk ? {} : { fiscali: '1' };
-    api.get('/sales', { params: { from: oggiD, to: oggiD } }).then(r => setVenditeOggi(r.data || [])).catch(() => {});
+    api.get('/sales', { params: { from: oggiD, to: oggiD, ...par } }).then(r => setVenditeOggi(r.data || [])).catch(() => {});
     api.get('/cash/movimenti', { params: { from: oggiD, to: oggiD, ...par } }).then(r => setMovsOggi(r.data || [])).catch(() => {});
     api.get(`/cash/giornata/${oggiD}`, { params: par }).then(r => setGiornata(r.data)).catch(() => {});
   }, [cassaOk]);
