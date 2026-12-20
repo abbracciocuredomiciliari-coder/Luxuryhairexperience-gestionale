@@ -29,6 +29,7 @@ export default function TouchAppuntamenti() {
   const [servizi, setServizi] = useState<any[]>([]);
   const [clienti, setClienti] = useState<any[]>([]);
   const [sel, setSel] = useState<any | null>(null);
+  const [vediTel, setVediTel] = useState(false);
   const [form, setForm] = useState(false);
   const [nuovo, setNuovo] = useState({ clientId: '', serviceId: '', operatorId: '', data: dstr(new Date()), ora: '', durataMinuti: '60', note: '' });
   const [cercaCli, setCercaCli] = useState('');
@@ -205,7 +206,7 @@ export default function TouchAppuntamenti() {
                   const { top, h } = block(a);
                   return (
                     <div key={a._id} className={`tappt ${TAG[a.stato]?.c || ''}${h < 50 ? ' short' : ''}`} style={{ top, height: h }}
-                      onClick={e => { e.stopPropagation(); setSel(a); }}>
+                      onClick={e => { e.stopPropagation(); setSel(a); setVediTel(false); }}>
                       {h < 50
                         ? <b>{fmtOra(a.data)} {a.client?.firstName} — {a.service?.nome || a.note || '—'}{sovra(a) ? ' ↔' : ''}</b>
                         : <><b>{a.client?.firstName} {a.client?.lastName}</b>
@@ -226,7 +227,7 @@ export default function TouchAppuntamenti() {
               <div className="tweek-hd"><b>{g.toLocaleDateString('it-IT', { weekday: 'short' })}</b><span>{g.getDate()}</span></div>
               {delGiorno(g).map(a => (
                 <div key={a._id} className={`tappt mini ${TAG[a.stato]?.c || ''}`}
-                  onClick={e => { e.stopPropagation(); setGiorno(dstr(g)); setVista('giorno'); setSel(a); }}>
+                  onClick={e => { e.stopPropagation(); setGiorno(dstr(g)); setVista('giorno'); setSel(a); setVediTel(false); }}>
                   <b>{fmtOra(a.data)} {a.client?.firstName}</b>
                   <small>{a.operator?.nome || '?'} · {a.service?.nome || a.note || '—'}</small>
                 </div>
@@ -243,9 +244,19 @@ export default function TouchAppuntamenti() {
 
       {/* Dettaglio appuntamento */}
       {sel && (
-        <div className="pk-overlay" onClick={() => { setSel(null); setMove(false); }}>
+        <div className="pk-overlay" onClick={() => { setSel(null); setMove(false); setVediTel(false); }}>
           <div className="tmodal" onClick={e => e.stopPropagation()}>
             <h3>{sel.client?.firstName} {sel.client?.lastName}</h3>
+            <div className="row" style={{ gap: 8 }}>
+              <button className="tbtn" onClick={() => setVediTel(v => !v)}>📞 {vediTel ? 'Nascondi' : 'Vedi telefono'}</button>
+              {vediTel && (
+                <b style={{ fontSize: 17 }}>
+                  {sel.client?.phone === '••••••' || !sel.client?.phone
+                    ? <span className="muted" style={{ fontWeight: 500 }}>Numero riservato — solo cliente propria o permesso 📞 rubrica</span>
+                    : sel.client.phone}
+                </b>
+              )}
+            </div>
             <p className="muted">
               {new Date(sel.data).toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' })} · {fmtOra(sel.data)}–{fmtOra(sel.fine)}
               {sel.operator?.nome ? ` · ${sel.operator.nome}` : ''}
@@ -291,7 +302,7 @@ export default function TouchAppuntamenti() {
               {!can('appuntamenti') && <p className="muted small" style={{ marginTop: 6 }}>Le azioni sono disattivate: serve il permesso "Agenda: crea/modifica" — lo spunta il titolare sulla tua scheda operatore.</p>}
               </>
             )}
-            <button className="linkbtn" style={{ marginTop: 12 }} onClick={() => { setSel(null); setMove(false); }}>Chiudi</button>
+            <button className="linkbtn" style={{ marginTop: 12 }} onClick={() => { setSel(null); setMove(false); setVediTel(false); }}>Chiudi</button>
           </div>
         </div>
       )}

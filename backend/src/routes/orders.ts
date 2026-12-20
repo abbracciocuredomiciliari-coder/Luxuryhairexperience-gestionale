@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import Order from '../models/Order';
 import Product from '../models/Product';
-import { requireAuth, isElevated, requirePower } from '../middleware/auth';
+import { requireAuth, isElevated, requirePower, opAttivo } from '../middleware/auth';
 
 const router = Router();
 router.use(requireAuth);
@@ -9,9 +9,10 @@ router.use(requireAuth);
 router.get('/', async (req, res) => {
   const q: any = {};
   if (req.query.stato) q.stato = req.query.stato;
-  const elev = await isElevated(req);
+  const op = opAttivo(req);
+  const elev = await isElevated(req) || (op && (op.permessi.includes('master') || op.permessi.includes('rubrica')));
   const ordini = await Order.find(q).populate('client', 'firstName lastName').sort({ numero: -1 }).limit(200);
-  // Contatti dell'acquirente coperti senza passkey (nome resta per il ritiro)
+  // Contatti dell'acquirente coperti senza autorizzazione (nome resta per il ritiro)
   res.json(elev ? ordini : ordini.map(o => {
     const x = o.toObject() as any;
     if (x.email) x.email = '•••@•••';

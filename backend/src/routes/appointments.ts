@@ -5,7 +5,7 @@ import Service from '../models/Service';
 import Operator from '../models/Operator';
 import Sale from '../models/Sale';
 import CashMovement from '../models/CashMovement';
-import { requireAuth, isElevated, requirePower } from '../middleware/auth';
+import { requireAuth, isElevated, requirePower, opAttivo } from '../middleware/auth';
 import { operatoreOccupato } from '../utils/agenda';
 
 const router = Router();
@@ -17,14 +17,22 @@ const POPULATE = [
   { path: 'operator', select: 'nome reparti' },
 ];
 
-// Senza passkey i contatti dei clienti restano coperti anche dentro l'agenda
+// Contatti coperti di default. Visibili: passkey stealth, operatore master o
+// 'rubrica', oppure cliente PROPRIA dell'operatore (operatoreOrigine/acquisitaDa).
 const maschera = async (req: any, docs: any) => {
   if (await isElevated(req)) return docs;
+  const op = opAttivo(req);
+  const rubrica = !!op && (op.permessi.includes('master') || op.permessi.includes('rubrica'));
   const uno = !Array.isArray(docs);
   const arr = (uno ? [docs] : docs).map((d: any) => {
     const o = d?.toObject ? d.toObject() : d;
-    if (o?.client?.email) o.client.email = '•••@•••';
-    if (o?.client?.phone) o.client.phone = '••••••';
+    const c = o?.client;
+    if (c && !rubrica && !(!!op?.id && (
+      String(c.operatoreOrigine?._id || c.operatoreOrigine || '') === op.id ||
+      String(c.acquisitaDa?._id || c.acquisitaDa || '') === op.id))) {
+      if (c.email) c.email = '•••@•••';
+      if (c.phone) c.phone = '••••••';
+    }
     return o;
   });
   return uno ? arr[0] : arr;

@@ -8,6 +8,7 @@ const GIORNI = ['Domenica', 'Lunedì', 'Martedì', 'Mercoledì', 'Giovedì', 'Ve
 const PERMESSI: { k: string; label: string }[] = [
   { k: 'master', label: '⭐ Master — tutto + sicurezza (PIN operatori, passkey)' },
   { k: 'gestionale', label: '🖥 Gestionale completo — può passare dalla cassa al PC' },
+  { k: 'rubrica', label: '📞 Vede telefoni e contatti (le proprie clienti sempre)' },
   { k: 'appuntamenti', label: 'Agenda: crea/modifica' },
   { k: 'vendita', label: 'Incassa + scontrino cortesia' },
   { k: 'rt_emetti', label: 'Emette documento RT' },

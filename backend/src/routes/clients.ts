@@ -4,18 +4,35 @@ import Client from '../models/Client';
 import Appointment from '../models/Appointment';
 import Order from '../models/Order';
 import Consultation from '../models/Consultation';
-import { requireAuth, requirePower, isElevated } from '../middleware/auth';
+import { requireAuth, requirePower, isElevated, opAttivo } from '../middleware/auth';
 
 const router = Router();
 router.use(requireAuth);
 
-// Senza passkey il personale vede solo i nomi: telefono e email restano coperti
-const maskContatti = (c: any, elev: boolean) => {
-  if (elev) return c;
+// Cliente PROPRIA dell'operatore identificato: acquisita da lui o cliente
+// originaria sua → i suoi contatti li vede sempre, anche senza 'rubrica'.
+export const propria = (c: any, op: any) => {
+  if (!op?.id || !c) return false;
+  const oo = String(c.operatoreOrigine?._id || c.operatoreOrigine || '');
+  const ad = String(c.acquisitaDa?._id || c.acquisitaDa || '');
+  return oo === op.id || ad === op.id;
+};
+
+// Contatti coperti di default. Visibili con: passkey stealth, operatore
+// master o con permesso 'rubrica', oppure cliente propria dell'operatore.
+const maskContatti = (c: any, vede: boolean) => {
+  if (vede) return c.toObject ? c.toObject() : c;
   const o = c.toObject ? c.toObject() : { ...c };
   if (o.email) o.email = '•••@•••';
   if (o.phone) o.phone = '••••••';
   return o;
+};
+export const contattiOk = async (req: any, c?: any) => {
+  if (await isElevated(req)) return true;
+  const op = opAttivo(req);
+  if (!op) return false;
+  if (op.permessi.includes('master') || op.permessi.includes('rubrica')) return true;
+  return propria(c, op);
 };
 
 // GET /api/clients?q= — ricerca cartelle clienti
@@ -29,11 +46,10 @@ router.get('/', async (req, res) => {
         { phone: { $regex: q, $options: 'i' } },
       ] }
     : {};
-  const elev = await isElevated(req);
   const lista = await Client.find(filter).select('-accessToken')
     .populate('operatoreOrigine', 'nome').populate('acquisitaDa', 'nome')
     .sort({ createdAt: -1 }).limit(200);
-  res.json(lista.map(c => maskContatti(c, elev)));
+  res.json(await Promise.all(lista.map(async c => maskContatti(c, await contattiOk(req, c)))));
 });
 
 // GET /api/clients/compleanni/oggi — le festeggiate di oggi (per auguri e controllo buoni)
@@ -46,8 +62,7 @@ router.get('/compleanni/oggi', async (req, res) => {
     const d = new Date(c.birthDate!);
     return d.getMonth() + 1 === m && d.getDate() === g;
   });
-  const elev = await isElevated(req);
-  res.json(delGiorno.map(c => maskContatti(c, elev)));
+  res.json(await Promise.all(delGiorno.map(async c => maskContatti(c, await contattiOk(req, c)))));
 });
 
 // POST /api/clients/auguri/ora — rilancia subito il controllo compleanni (test o
@@ -78,7 +93,7 @@ router.get('/:id', async (req, res) => {
   const appuntamenti = await Appointment.find({ client: client._id })
     .populate('service', 'nome categoria durataMinuti prezzo')
     .sort({ data: -1 });
-  res.json({ client: maskContatti(client, await isElevated(req)), appuntamenti });
+  res.json({ client: maskContatti(client, await contattiOk(req, client)), appuntamenti });
 });
 
 // POST /api/clients — nuova cartella manuale
@@ -158,9 +173,10 @@ router.patch('/:id', async (req, res) => {
   const update: any = {};
   allowed.forEach(k => { if (req.body[k] !== undefined) update[k] = req.body[k]; });
   if (update.consensoPrivacy === true) update.consensoPrivacyIl = new Date();
-  const c = await Client.findByIdAndUpdate(req.params.id, update, { new: true }).select('-accessToken');
+  const c = await Client.findByIdAndUpdate(req.params.id, update, { new: true }).select('-accessToken')
+    .populate('operatoreOrigine', 'nome').populate('acquisitaDa', 'nome');
   if (!c) return res.status(404).json({ message: 'Cliente non trovato' });
-  res.json(c);
+  res.json(maskContatti(c, await contattiOk(req, c)));
 });
 
 // POST /api/clients/:id/link-accesso — genera/rigenera il link magico della cartella.
