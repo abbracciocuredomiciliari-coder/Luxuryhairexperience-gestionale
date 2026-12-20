@@ -234,18 +234,43 @@ export default function Cassa() {
                   <tr key={p.metodo}><td>{p.metodo}</td><td className="r">{euro(p.attesoCent)}</td><td className="r">{euro(p.verificatoCent)}</td>
                     <td className={`r ${p.differenzaCent !== 0 ? 'neg' : ''}`}>{p.differenzaCent ? euro(p.differenzaCent) : '—'}</td></tr>
                 ))}</tbody>
+                <tfoot>{(() => {
+                  const att = giornata.chiusura.perMetodo.reduce((s: number, p: any) => s + (p.attesoCent || 0), 0);
+                  const ver = giornata.chiusura.perMetodo.reduce((s: number, p: any) => s + (p.verificatoCent || 0), 0);
+                  const dif = ver - att;
+                  return <tr style={{ fontWeight: 800, borderTop: '2px solid var(--forest)' }}>
+                    <td>TOTALE</td><td className="r">{euro(att)}</td><td className="r">{euro(ver)}</td>
+                    <td className={`r ${dif !== 0 ? 'neg' : ''}`}>{dif ? euro(dif) : '—'}</td></tr>;
+                })()}</tfoot>
               </table>
             </>
           ) : (
             <>
               <p className="muted">Conta gli importi reali per metodo e confronta con l'atteso calcolato dai movimenti.</p>
               <table className="tbl">
-                <thead><tr><th>Metodo</th><th className="r">Atteso</th><th className="r">Verificato €</th></tr></thead>
-                <tbody>{(giornata?.perMetodo || []).map((p: any) => (
+                <thead><tr><th>Metodo</th><th className="r">Atteso</th><th className="r">Verificato €</th><th className="r">Differenza</th></tr></thead>
+                <tbody>{(giornata?.perMetodo || []).map((p: any) => {
+                  const verCent = verificato[p.metodo] !== '' && verificato[p.metodo] != null
+                    ? Math.round(parseFloat(String(verificato[p.metodo]).replace(',', '.')) * 100) : null;
+                  const dif = verCent != null && !isNaN(verCent) ? verCent - p.attesoCent : null;
+                  return (
                   <tr key={p.metodo}><td>{p.metodo}</td><td className="r">{euro(p.attesoCent)}</td>
                     <td className="r"><input type="number" step="0.01" min="0" style={{ width: 110, textAlign: 'right' }}
-                      value={verificato[p.metodo] || ''} onChange={e => setVerificato({ ...verificato, [p.metodo]: e.target.value })} /></td></tr>
-                ))}</tbody>
+                      value={verificato[p.metodo] || ''} onChange={e => setVerificato({ ...verificato, [p.metodo]: e.target.value })} /></td>
+                    <td className={`r ${dif ? 'neg' : ''}`}>{dif != null ? euro(dif) : '—'}</td></tr>
+                  );
+                })}</tbody>
+                <tfoot>{(() => {
+                  const att = (giornata?.perMetodo || []).reduce((s: number, p: any) => s + (p.attesoCent || 0), 0);
+                  const ver = (giornata?.perMetodo || []).reduce((s: number, p: any) => {
+                    const n = parseFloat(String(verificato[p.metodo] || '').replace(',', '.'));
+                    return s + (isNaN(n) ? 0 : Math.round(n * 100));
+                  }, 0);
+                  const dif = ver - att;
+                  return <tr style={{ fontWeight: 800, borderTop: '2px solid var(--forest)' }}>
+                    <td>TOTALE</td><td className="r">{euro(att)}</td><td className="r">{euro(ver)}</td>
+                    <td className={`r ${dif !== 0 ? 'neg' : ''}`}>{dif ? euro(dif) : '—'}</td></tr>;
+                })()}</tfoot>
               </table>
               <button className="btn mt" onClick={chiudi}>Chiudi giornata</button>
             </>

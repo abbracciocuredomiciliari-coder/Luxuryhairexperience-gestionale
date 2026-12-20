@@ -165,6 +165,19 @@ export default function TouchCassa() {
                   <span className={p.differenzaCent ? 'neg' : 'pos'}>{p.differenzaCent ? `diff ${euro(p.differenzaCent)}` : '✓'}</span>
                 </div>
               ))}
+              {(() => {
+                const att = giornata.chiusura.perMetodo.reduce((s: number, p: any) => s + (p.attesoCent || 0), 0);
+                const ver = giornata.chiusura.perMetodo.reduce((s: number, p: any) => s + (p.verificatoCent || 0), 0);
+                const dif = ver - att;
+                return (
+                  <div className="tlist-row" style={{ borderTop: '2px solid var(--forest)', fontWeight: 800 }}>
+                    <b>TOTALE</b>
+                    <span className="muted">atteso {euro(att)}</span>
+                    <b>{euro(ver)}</b>
+                    <span className={dif ? 'neg' : 'pos'}>{dif ? `diff ${euro(dif)}` : '✓'}</span>
+                  </div>
+                );
+              })()}
             </div>
           ) : can('cassa_chiusura') ? (
             <div className="tmodal-flat">
@@ -182,6 +195,19 @@ export default function TouchCassa() {
                   )}
                 </div>
               ))}
+              {(() => {
+                const att = (giornata?.perMetodo || []).reduce((s: number, p: any) => s + (p.attesoCent || 0), 0);
+                const ver = (giornata?.perMetodo || []).reduce((s: number, p: any) => s + cent(verif[p.metodo] || '0'), 0);
+                const dif = ver - att;
+                return (
+                  <div className="tlist-row" style={{ borderTop: '2px solid var(--forest)', fontWeight: 800 }}>
+                    <b>TOTALE</b>
+                    <span className="muted">atteso {euro(att)}</span>
+                    <b>{euro(ver)}</b>
+                    <span className={dif ? 'neg' : 'pos'}>{dif ? `diff ${euro(dif)}` : '✓'}</span>
+                  </div>
+                );
+              })()}
               <button className="tbtn primary big" disabled={busy} onClick={chiudiGiornata}>🔒 CHIUDI LA GIORNATA</button>
             </div>
           ) : (
