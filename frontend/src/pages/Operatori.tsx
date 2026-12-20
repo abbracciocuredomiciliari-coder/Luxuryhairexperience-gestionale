@@ -6,7 +6,8 @@ const GIORNI = ['Domenica', 'Lunedì', 'Martedì', 'Mercoledì', 'Giovedì', 'Ve
 
 // Permessi cassa touch assegnabili dal titolare — 'master' = nessun limite
 const PERMESSI: { k: string; label: string }[] = [
-  { k: 'master', label: '⭐ Master — nessun limite' },
+  { k: 'master', label: '⭐ Master — tutto + sicurezza (PIN operatori, passkey)' },
+  { k: 'gestionale', label: '🖥 Gestionale completo — può passare dalla cassa al PC' },
   { k: 'appuntamenti', label: 'Agenda: crea/modifica' },
   { k: 'vendita', label: 'Incassa + scontrino cortesia' },
   { k: 'rt_emetti', label: 'Emette documento RT' },

@@ -16,6 +16,7 @@ export default function Login() {
     setErr(''); setBusy(true);
     try {
       const res = await api.post('/auth/login', { email, password });
+      sessionStorage.removeItem('lux_touch_op'); // ogni login → PIN personale
       login(res.data.token, res.data.user);
       nav('/gestionale');
     } catch (e2: any) {

@@ -97,15 +97,24 @@ export function opAttivo(req: AuthRequest) {
   return req.op;
 }
 
-// L'utente admin del gestionale (titolare) non ha limiti; lo sblocco passkey
-// resta valido; altrimenti serve il permesso personale dell'operatore touch.
+// Se un operatore è identificato (token PIN personale) valgono i SUOI permessi:
+// 'master' = nessun limite, altrimenti serve la spunta specifica — anche sulla
+// postazione gestionale. Senza operatore: admin (titolare) passa, poi lo
+// sblocco passkey, altrimenti 403.
 export function requirePower(perm: string) {
   return async (req: AuthRequest, res: Response, next: NextFunction) => {
-    if (req.userRole === 'admin') return next();
     const op = opAttivo(req);
-    if (op && (op.permessi.includes('master') || op.permessi.includes(perm))) return next();
+    if (op) {
+      if (op.permessi.includes('master') || op.permessi.includes(perm)) return next();
+      return res.status(403).json({ message: 'Funzione non autorizzata per questo operatore', opDenied: true });
+    }
+    // Token operatore presente ma scaduto/non valido: NON ricade su admin —
+    // l'operatore deve ri-identificarsi col PIN.
+    if (req.headers['x-operator']) {
+      return res.status(403).json({ message: 'Sessione operatore scaduta — reinserisci il PIN', opDenied: true, opExpired: true });
+    }
+    if (req.userRole === 'admin') return next();
     if (await checkElev(req)) return next();
-    // opDenied (non locked): non deve aprire il PIN stealth del gestionale
     return res.status(403).json({ message: 'Funzione non autorizzata per questo operatore', opDenied: true });
   };
 }

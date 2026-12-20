@@ -1,5 +1,8 @@
+import { useEffect, useState } from 'react';
 import { Routes, Route, Link, useLocation, Navigate, useNavigate } from 'react-router-dom';
 import { useAuth } from './context/AuthContext';
+import api from './api';
+import OpPinScreen, { TouchOp, canPerm, getOp, setOpSess } from './components/OpPinScreen';
 import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
 import Agenda from './pages/Agenda';
@@ -31,7 +34,7 @@ import TouchCassa from './pages/touch/TouchCassa';
 
 // protetto = funzione dietro passkey: nel menu compare il lucchetto e la
 // pagina mostra il pannello di sblocco finché non si inserisce il PIN
-const NAV: { sez?: string; to?: string; label?: string; icon?: string; soloAdmin?: boolean; protetto?: boolean }[] = [
+const NAV: { sez?: string; to?: string; label?: string; icon?: string; soloAdmin?: boolean; protetto?: boolean; soloMaster?: boolean }[] = [
   { sez: 'Salone' },
   { to: '/gestionale', label: 'Panoramica', icon: '◈' },
   { to: '/gestionale/agenda', label: 'Agenda', icon: '◷' },
@@ -48,8 +51,8 @@ const NAV: { sez?: string; to?: string; label?: string; icon?: string; soloAdmin
   { sez: 'Amministrazione' },
   { to: '/gestionale/fornitori', label: 'Fornitori', icon: '⬡', protetto: true },
   { to: '/gestionale/commercialista', label: 'Commercialista', icon: '◬', soloAdmin: true, protetto: true },
-  { to: '/gestionale/operatori', label: 'Operatori', icon: '✎', protetto: true },
-  { to: '/gestionale/sicurezza', label: 'Sicurezza', icon: '⛨' },
+  { to: '/gestionale/operatori', label: 'Operatori', icon: '✎', soloMaster: true },
+  { to: '/gestionale/sicurezza', label: 'Sicurezza', icon: '⛨', soloMaster: true },
 ];
 
 function Shell({ children }: { children: React.ReactNode }) {
@@ -57,7 +60,30 @@ function Shell({ children }: { children: React.ReactNode }) {
   const { elev, lock } = usePasskey();
   const loc = useLocation();
   const nav = useNavigate();
+  // PIN operatore dopo il login: decide se puoi usare il gestionale completo,
+  // solo la cassa touch, o (master) anche Operatori e Sicurezza.
+  const [op, setOp] = useState<TouchOp | null>(getOp);
+  const [gate, setGate] = useState<'loading' | 'pin' | 'open'>(() => (getOp() ? 'open' : 'loading'));
+  useEffect(() => {
+    if (getOp()) { setGate('open'); return; }
+    // Nessun PIN ancora assegnato a nessuno → fase di configurazione: entra libero
+    api.get('/operators/all').then(r =>
+      setGate((r.data || []).some((o: any) => o.pinSet) ? 'pin' : 'open')
+    ).catch(() => setGate('open'));
+  }, []);
   if (!user) return <Navigate to="/gestionale/login" replace />;
+  if (gate === 'loading') return <div className="management" />;
+  if (gate === 'pin') return (
+    <OpPinScreen titolo="Gestionale Luxury"
+      sotto="Dopo il login serve il PIN personale: autorizzazioni a seconda delle tue spunte."
+      onOk={o => { setOp(o); setOpSess(o); setGate('open'); }}
+      esci={logout} />
+  );
+  // Identificato ma senza permesso "gestionale" → solo cassa touchscreen
+  if (op && !canPerm(op, 'gestionale')) return <Navigate to="/gestionale/touch" replace />;
+  const master = canPerm(op, 'master') || !op; // senza operatore (bootstrap) = titolare
+  if ((loc.pathname === '/gestionale/operatori' || loc.pathname === '/gestionale/sicurezza') && !master)
+    return <Navigate to="/gestionale" replace />;
   const isAdmin = user.role === 'admin';
   const titolo = NAV.find(n => n.to === loc.pathname)?.label
     || (loc.pathname.startsWith('/gestionale/clienti/') ? 'Cartella cliente' : 'Gestione');
@@ -71,6 +97,7 @@ function Shell({ children }: { children: React.ReactNode }) {
           {NAV.map((n, i) => {
             if (n.sez) return <div key={`s${i}`} className="navsez">{n.sez}</div>;
             if (n.soloAdmin && !isAdmin) return null;
+            if (n.soloMaster && !master) return null;
             return (
               <Link key={n.to} to={n.to!}>
                 <button className={`navbtn ${loc.pathname === n.to ? 'active' : ''}`}>
@@ -83,6 +110,7 @@ function Shell({ children }: { children: React.ReactNode }) {
         <div className="sidefoot">
           <span className="online" />{user.name}
           <small>{user.role === 'admin' ? 'Amministratore' : user.role}</small>
+          {op && <small>👤 {op.nome}{master ? ' · master' : ''} <button onClick={() => { setOp(null); setOpSess(null); setGate('pin'); }}>cambia</button></small>}
           {elev && <small><button onClick={lock}>🔓 Riblocca funzioni</button></small>}
           <small><button onClick={logout}>Esci</button></small>
         </div>
