@@ -10,6 +10,11 @@ api.interceptors.request.use((config) => {
   if (token) config.headers.Authorization = `Bearer ${token}`;
   const elev = localStorage.getItem('lux_elev');
   if (elev) config.headers['x-elevation'] = elev;
+  // Operatore identificato sulla cassa touch: il server verifica i permessi
+  try {
+    const op = JSON.parse(sessionStorage.getItem('lux_touch_op') || 'null');
+    if (op?.token) config.headers['x-operator'] = op.token;
+  } catch { /* ignore */ }
   return config;
 });
 

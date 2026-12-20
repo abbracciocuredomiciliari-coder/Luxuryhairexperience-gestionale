@@ -1,9 +1,11 @@
 import { Router } from 'express';
+import bcrypt from 'bcryptjs';
 import Operator from '../models/Operator';
 import Appointment from '../models/Appointment';
-import { requireAuth, requireElevated } from '../middleware/auth';
+import { requireAuth, requirePower, signOp } from '../middleware/auth';
 
 const router = Router();
+const PIN_OK = (p: any) => /^\d{4,8}$/.test(String(p ?? ''));
 
 // GET /api/operators — pubblico (il sito mostra nomi/reparti disponibili, non dati sensibili)
 router.get('/', async (_req, res) => {
@@ -14,18 +16,50 @@ router.get('/', async (_req, res) => {
 
 // ── Gestione interna ──
 router.get('/all', requireAuth, async (_req, res) => {
-  res.json(await Operator.find().sort({ ordine: 1, nome: 1 }));
+  const ops = await Operator.find().sort({ ordine: 1, nome: 1 }).select('+pinHash').lean();
+  res.json(ops.map((o: any) => ({ ...o, pinSet: !!o.pinHash, pinHash: undefined })));
 });
 
-router.post('/', requireAuth, requireElevated, async (req, res) => {
-  const { nome, reparti, turni, descrizione, foto, mostraSito, prenotabile } = req.body || {};
+// POST /api/operators/identify { pin } — PIN personale cassa touch:
+// identifica chi sta operando e rilascia il token turno con i permessi.
+// Errore generico, nessun indizio.
+router.post('/identify', requireAuth, async (req, res) => {
+  const pin = String(req.body?.pin || '');
+  if (!PIN_OK(pin)) return res.status(400).json({ message: 'PIN non valido' });
+  const ops = await Operator.find({ attivo: true, pinHash: { $exists: true, $ne: '' } }).select('+pinHash nome permessi');
+  for (const o of ops) {
+    if (await bcrypt.compare(pin, (o as any).pinHash)) {
+      return res.json({
+        op: { _id: o._id, nome: o.nome, permessi: (o as any).permessi || [] },
+        token: signOp(o as any),
+      });
+    }
+  }
+  return res.status(401).json({ message: 'PIN non riconosciuto' });
+});
+
+// POST /api/operators/:id/pin { pin } — il TITOLARE assegna il PIN personale
+// cassa touch all'operatore (passkey gestionale). pin:'' lo rimuove.
+router.post('/:id/pin', requireAuth, requirePower('admin'), async (req, res) => {
+  const pin = String(req.body?.pin ?? '');
+  const o = await Operator.findById(req.params.id);
+  if (!o) return res.status(404).json({ message: 'Operatore non trovato' });
+  if (pin === '') { (o as any).pinHash = undefined; await o.save(); return res.json({ ok: true, pinSet: false }); }
+  if (!PIN_OK(pin)) return res.status(400).json({ message: 'PIN cassa: 4–8 cifre' });
+  (o as any).pinHash = await bcrypt.hash(pin, 10);
+  await o.save();
+  res.json({ ok: true, pinSet: true });
+});
+
+router.post('/', requireAuth, requirePower('admin'), async (req, res) => {
+  const { nome, reparti, turni, descrizione, foto, mostraSito, prenotabile, permessi } = req.body || {};
   if (!nome) return res.status(400).json({ message: 'Nome obbligatorio' });
-  const o = await Operator.create({ nome, reparti: reparti || [], turni, descrizione, foto, mostraSito, prenotabile });
+  const o = await Operator.create({ nome, reparti: reparti || [], turni, descrizione, foto, mostraSito, prenotabile, permessi: permessi || [] });
   res.status(201).json(o);
 });
 
-router.put('/:id', requireAuth, requireElevated, async (req, res) => {
-  const allowed = ['nome', 'reparti', 'attivo', 'ordine', 'turni', 'descrizione', 'foto', 'mostraSito', 'prenotabile'];
+router.put('/:id', requireAuth, requirePower('admin'), async (req, res) => {
+  const allowed = ['nome', 'reparti', 'attivo', 'ordine', 'turni', 'descrizione', 'foto', 'mostraSito', 'prenotabile', 'permessi'];
   const update: any = {};
   allowed.forEach(k => { if (req.body[k] !== undefined) update[k] = req.body[k]; });
   const o = await Operator.findByIdAndUpdate(req.params.id, update, { new: true });
@@ -34,7 +68,7 @@ router.put('/:id', requireAuth, requireElevated, async (req, res) => {
 });
 
 // POST /api/operators/:id/assenze — aggiungi/togli ferie (giorni YYYY-MM-DD)
-router.post('/:id/assenze', requireAuth, requireElevated, async (req, res) => {
+router.post('/:id/assenze', requireAuth, requirePower('admin'), async (req, res) => {
   const { giorni, rimuovi } = req.body || {};
   if (!Array.isArray(giorni)) return res.status(400).json({ message: 'Elenco giorni obbligatorio' });
   const o = await Operator.findById(req.params.id);
@@ -47,7 +81,7 @@ router.post('/:id/assenze', requireAuth, requireElevated, async (req, res) => {
   res.json(o);
 });
 
-router.delete('/:id', requireAuth, requireElevated, async (req, res) => {
+router.delete('/:id', requireAuth, requirePower('admin'), async (req, res) => {
   const n = await Appointment.countDocuments({ operator: req.params.id });
   if (n) return res.status(400).json({ message: `Impossibile eliminare: ha ${n} appuntamenti assegnati. Disattivalo.` });
   const o = await Operator.findByIdAndDelete(req.params.id);

@@ -44,6 +44,8 @@ const saleSchema = new mongoose.Schema({
     // manuale = scontrino battuto a mano sul tastierino della RT (niente numero registrato)
     stato: { type: String, enum: ['non_emesso', 'emesso', 'errore', 'annullato', 'manuale'], default: 'non_emesso' },
   },
+  // Chi era identificato sulla cassa touch al momento della vendita
+  cassiere: { type: String, default: '' },
   stornata: { type: Boolean, default: false },
   stornataIl: { type: Date },
   motivoStorno: { type: String, default: '' },

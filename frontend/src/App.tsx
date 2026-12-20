@@ -1,4 +1,4 @@
-import { Routes, Route, Link, useLocation, Navigate } from 'react-router-dom';
+import { Routes, Route, Link, useLocation, Navigate, useNavigate } from 'react-router-dom';
 import { useAuth } from './context/AuthContext';
 import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
@@ -24,7 +24,10 @@ import NotifichePopup from './components/NotifichePopup';
 import PasskeyModal from './components/PasskeyModal';
 import { PasskeyProvider, usePasskey } from './context/Passkey';
 import Sicurezza from './pages/Sicurezza';
-import Gate from './components/Gate';
+import TouchShell from './pages/touch/TouchShell';
+import TouchAppuntamenti from './pages/touch/TouchAppuntamenti';
+import TouchVendite from './pages/touch/TouchVendite';
+import TouchCassa from './pages/touch/TouchCassa';
 
 // protetto = funzione dietro passkey: nel menu compare il lucchetto e la
 // pagina mostra il pannello di sblocco finché non si inserisce il PIN
@@ -53,6 +56,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   const { user, logout } = useAuth();
   const { elev, lock } = usePasskey();
   const loc = useLocation();
+  const nav = useNavigate();
   if (!user) return <Navigate to="/gestionale/login" replace />;
   const isAdmin = user.role === 'admin';
   const titolo = NAV.find(n => n.to === loc.pathname)?.label
@@ -71,7 +75,6 @@ function Shell({ children }: { children: React.ReactNode }) {
               <Link key={n.to} to={n.to!}>
                 <button className={`navbtn ${loc.pathname === n.to ? 'active' : ''}`}>
                   <span className="navicon">{n.icon}</span>{n.label}
-                  {n.protetto && !elev && <span className="navlock"> 🔒</span>}
                 </button>
               </Link>
             );
@@ -91,6 +94,7 @@ function Shell({ children }: { children: React.ReactNode }) {
             <h1>{titolo}</h1>
           </div>
           <div className="topright">
+            <button className="touchbtn" onClick={() => nav('/gestionale/touch')}>▣ APRI CASSA TOUCHSCREEN</button>
             <span>{new Date().toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' })}</span>
             <div className="avatar">{user.name.slice(0, 1).toUpperCase()}</div>
           </div>
@@ -129,16 +133,28 @@ export default function App() {
       <Route path="/gestionale/clienti" element={<Shell><Clienti /></Shell>} />
       <Route path="/gestionale/clienti/:id" element={<Shell><CartellaCliente /></Shell>} />
       <Route path="/gestionale/armocromia" element={<Shell><Armocromia /></Shell>} />
-      <Route path="/gestionale/servizi" element={<Shell><Gate label="Listino — modifiche prezzi"><Servizi /></Gate></Shell>} />
-      <Route path="/gestionale/cassa" element={<Shell><Gate label="Cassa — movimenti e chiusure"><Cassa /></Gate></Shell>} />
+      {/* Desktop titolare: tutto aperto — le funzioni sensibili sulla cassa
+          touch sono regolate dai permessi operatore; i lucchetti stealth
+          (da battere / cassa completa) restano dentro le pagine. */}
+      <Route path="/gestionale/servizi" element={<Shell><Servizi /></Shell>} />
+      <Route path="/gestionale/cassa" element={<Shell><Cassa /></Shell>} />
       <Route path="/gestionale/vendite" element={<Shell><Vendite /></Shell>} />
-      <Route path="/gestionale/boutique" element={<Shell><Gate label="Boutique — magazzino e prezzi"><Boutique /></Gate></Shell>} />
+      <Route path="/gestionale/boutique" element={<Shell><Boutique /></Shell>} />
       <Route path="/gestionale/ordini" element={<Shell><Ordini /></Shell>} />
-      <Route path="/gestionale/media" element={<Shell><Gate label="Media del sito"><MediaSito /></Gate></Shell>} />
-      <Route path="/gestionale/fornitori" element={<Shell><Gate label="Fornitori e fatture"><Fornitori /></Gate></Shell>} />
-      <Route path="/gestionale/commercialista" element={<Shell><Gate label="Report commercialista"><Commercialista /></Gate></Shell>} />
-      <Route path="/gestionale/operatori" element={<Shell><Gate label="Operatori e turni"><Operatori /></Gate></Shell>} />
+      <Route path="/gestionale/media" element={<Shell><MediaSito /></Shell>} />
+      <Route path="/gestionale/fornitori" element={<Shell><Fornitori /></Shell>} />
+      <Route path="/gestionale/commercialista" element={<Shell><Commercialista /></Shell>} />
+      <Route path="/gestionale/operatori" element={<Shell><Operatori /></Shell>} />
       <Route path="/gestionale/sicurezza" element={<Shell><Sicurezza /></Shell>} />
+
+      {/* Cassa touchscreen: stessa sessione/passkey, shell senza sidebar.
+          L'operatore si identifica col PIN personale assegnato dal titolare. */}
+      <Route path="/gestionale/touch" element={<TouchShell />}>
+        <Route index element={<TouchAppuntamenti />} />
+        <Route path="vendite" element={<TouchVendite />} />
+        <Route path="cassa" element={<TouchCassa />} />
+      </Route>
+
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
     </PasskeyProvider>

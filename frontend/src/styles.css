@@ -657,3 +657,30 @@ body.listening .chat-mini-avatar{box-shadow:0 0 0 5px rgba(213,186,125,.27);anim
 .appt.mini{font-size:10px;padding:3px 6px;margin-bottom:3px;border-radius:6px;cursor:pointer;line-height:1.3;display:block}
 .appt.mini b{display:inline;font-weight:700}
 @media(max-width:640px){.cal-mday{min-height:64px;padding:3px}.appt.mini{font-size:8.5px;padding:2px 3px}}
+
+/* ── CASSA TOUCHSCREEN — shell senza sidebar, target 48px+ ── */
+.touchbtn{background:var(--forest);color:#fff;border:0;border-radius:12px;padding:10px 16px;font-weight:800;font-size:12.5px;letter-spacing:.4px;cursor:pointer;white-space:nowrap}
+.touchbtn:hover{background:var(--green)}
+.touch-root{min-height:100vh;display:flex;flex-direction:column;background:#f6f6f1;color:var(--ink)}
+.touch-top{display:flex;align-items:center;gap:18px;padding:0 18px;height:66px;background:var(--sidebar-bg);color:#fff;flex-shrink:0}
+.touch-brand{display:flex;align-items:center;gap:10px;min-width:0}
+.touch-brand .brandmark{border-color:#ffffff55;color:#fff}
+.touch-brand b{display:block;font-size:13px;letter-spacing:.6px;line-height:1.1}
+.touch-brand small{display:block;font-size:10px;letter-spacing:1.2px;text-transform:uppercase;color:var(--sidebar-label)}
+.touch-tabs{display:flex;gap:8px;margin-left:auto}
+.touch-tab{display:flex;align-items:center;justify-content:center;min-width:150px;height:48px;border-radius:12px;background:#ffffff14;color:#d7e5dc;font-weight:700;font-size:15px;text-decoration:none}
+.touch-tab.on{background:#dcecdc;color:var(--forest)}
+.touch-right{display:flex;align-items:center;gap:10px;margin-left:14px}
+.touch-clock{font-size:13px;color:var(--sidebar-text);white-space:nowrap}
+.touch-op{height:44px;padding:0 14px;border-radius:10px;border:0;background:#dcecdc;color:var(--forest);font-weight:800;font-size:14px;cursor:pointer;white-space:nowrap}
+.touch-iconbtn{height:44px;width:44px;border-radius:10px;border:1px solid #ffffff33;background:transparent;color:#fff;font-size:20px;cursor:pointer}
+.touch-exit{height:44px;padding:0 16px;border-radius:10px;border:0;background:#dcecdc;color:var(--forest);font-weight:800;font-size:13.5px;cursor:pointer;white-space:nowrap}
+.touch-body{flex:1;padding:18px 22px;overflow:auto}
+.touch-stub{background:#fff;border:1px solid var(--line);border-radius:16px;padding:34px;text-align:center}
+
+/* Schermata PIN operatore */
+.touch-pinscreen{min-height:100vh;display:flex;align-items:center;justify-content:center;background:var(--sidebar-bg)}
+.touch-pinbox{background:#fdfcf8;border-radius:20px;padding:30px 28px;width:330px;text-align:center;box-shadow:0 24px 70px rgba(0,0,0,.35)}
+.touch-pinbox h2{margin:0 0 6px}
+.touch-pinbox .pk-pin{width:180px}
+@media(max-width:900px){.touch-tab{min-width:100px;font-size:13.5px}.touch-brand small{display:none}.touch-clock{display:none}}

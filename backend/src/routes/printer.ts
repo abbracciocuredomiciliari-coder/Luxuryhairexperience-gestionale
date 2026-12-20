@@ -5,7 +5,7 @@ import AdmZip from 'adm-zip';
 import Sale from '../models/Sale';
 import PrintJob from '../models/PrintJob';
 import Buono from '../models/Buono';
-import { requireAuth, requireElevated } from '../middleware/auth';
+import { requireAuth, requirePower } from '../middleware/auth';
 
 const router = Router();
 const TOKEN = process.env.PRINTER_TOKEN || '';
@@ -17,7 +17,7 @@ const agente = (req: any, res: any, next: any) =>
     : res.status(401).json({ message: 'Token agente stampante non valido o mancante' });
 
 // POST /api/printer/enqueue — staff: accoda lo scontrino fiscale di una vendita
-router.post('/enqueue', requireAuth, async (req, res) => {
+router.post('/enqueue', requireAuth, requirePower('vendita'), async (req, res) => {
   const sale = await Sale.findById(req.body?.saleId);
   if (!sale) return res.status(404).json({ message: 'Vendita non trovata' });
   if (sale.stornata) return res.status(400).json({ message: 'Vendita stornata' });
@@ -39,7 +39,7 @@ router.post('/enqueue', requireAuth, async (req, res) => {
 // POST /api/printer/cortesia — scontrino di CORTESIA (non fiscale): esce dalla
 // RT con l'elenco articoli + codice LHX-<n>; la cliente lo porta per il cambio
 // e la pistola lo legge per aprire direttamente il reso.
-router.post('/cortesia', requireAuth, async (req, res) => {
+router.post('/cortesia', requireAuth, requirePower('vendita'), async (req, res) => {
   const sale = await Sale.findById(req.body?.saleId);
   if (!sale) return res.status(404).json({ message: 'Vendita non trovata' });
   if (sale.stornata) return res.status(400).json({ message: 'Vendita stornata' });
@@ -55,7 +55,7 @@ router.post('/cortesia', requireAuth, async (req, res) => {
 
 // POST /api/printer/buono — il buono spesa esce dalla RT come documento NON
 // fiscale col barcode del codice: la cliente lo presenta e la pistola lo legge.
-router.post('/buono', requireAuth, async (req, res) => {
+router.post('/buono', requireAuth, requirePower('vendita'), async (req, res) => {
   const b = await Buono.findOne({ codice: String(req.body?.codice || '').toUpperCase().trim() });
   if (!b) return res.status(404).json({ message: 'Buono non trovato' });
   const esiste = await PrintJob.findOne({ tipo: 'buono', codice: b.codice, stato: { $in: ['coda', 'inviato'] } });
@@ -81,7 +81,7 @@ router.post('/buono', requireAuth, async (req, res) => {
 // annulla uno scontrino emesso per errore (reso totale del documento).
 // Serve numero scontrino + numero chiusura Z dello stesso giorno: li leggiamo
 // da rifFiscale (zNum salvato dall'agente) o li passa l'utente a mano.
-router.post('/annullo', requireElevated, async (req, res) => {
+router.post('/annullo', requireAuth, requirePower('void'), async (req, res) => {
   const sale = await Sale.findById(req.body?.saleId);
   if (!sale) return res.status(404).json({ message: 'Vendita non trovata' });
   const docNum = sale.rifFiscale?.numero;
@@ -106,14 +106,14 @@ router.post('/annullo', requireElevated, async (req, res) => {
 
 // POST /api/printer/svuota — staff (passkey): cancella TUTTI i job in coda/inviato
 // in un colpo solo (es. raffica di scontrini vecchi accodati per errore).
-router.post('/svuota', requireElevated, async (_req, res) => {
+router.post('/svuota', requireAuth, requirePower('void'), async (_req, res) => {
   const r = await PrintJob.updateMany({ stato: { $in: ['coda', 'inviato'] } }, { $set: { stato: 'annullato', errore: 'coda svuotata a mano' } });
   res.json({ annullati: r.modifiedCount });
 });
 
 // GET /api/printer/jobs — staff: job attivi (sempre, di qualsiasi data) +
 // ultimi chiusi — così un job in coda/errore di ieri non sparisce dalla vista.
-router.get('/jobs', requireAuth, async (_req, res) => {
+router.get('/jobs', requireAuth, requirePower('vendita'), async (_req, res) => {
   const [attivi, recenti] = await Promise.all([
     PrintJob.find({ stato: { $in: ['coda', 'inviato', 'errore'] } }).sort({ createdAt: -1 }).lean(),
     PrintJob.find({ stato: { $in: ['stampato', 'annullato'] } }).sort({ createdAt: -1 }).limit(20).lean(),
@@ -122,7 +122,7 @@ router.get('/jobs', requireAuth, async (_req, res) => {
 });
 
 // POST /api/printer/:id/retry — staff: rimetti in coda un job in errore
-router.post('/:id/retry', requireAuth, async (req, res) => {
+router.post('/:id/retry', requireAuth, requirePower('vendita'), async (req, res) => {
   const j = await PrintJob.findByIdAndUpdate(req.params.id, { stato: 'coda', errore: '' }, { new: true });
   res.json(j || { message: 'Job non trovato' });
 });
@@ -130,7 +130,7 @@ router.post('/:id/retry', requireAuth, async (req, res) => {
 // POST /api/printer/:id/stampa — staff: "stampa subito". Rimette in coda con
 // priorità un job in errore / bloccato "inviato" / annullato per errore.
 // (L'agente sul PC preleva ogni ~4s, quindi "in coda" ≈ subito.)
-router.post('/:id/stampa', requireAuth, async (req, res) => {
+router.post('/:id/stampa', requireAuth, requirePower('vendita'), async (req, res) => {
   const j = await PrintJob.findById(req.params.id);
   if (!j) return res.status(404).json({ message: 'Job non trovato' });
   if (j.stato === 'stampato') return res.status(400).json({ message: 'Scontrino già stampato' });
@@ -140,7 +140,7 @@ router.post('/:id/stampa', requireAuth, async (req, res) => {
 
 // POST /api/printer/:id/annulla — staff: toglie lo scontrino dalla coda per
 // batterlo a mano sul tastierino della RT. La vendita resta "RT da annotare".
-router.post('/:id/annulla', requireAuth, async (req, res) => {
+router.post('/:id/annulla', requireAuth, requirePower('vendita'), async (req, res) => {
   const j = await PrintJob.findById(req.params.id);
   if (!j) return res.status(404).json({ message: 'Job non trovato' });
   if (j.stato === 'stampato') return res.status(400).json({ message: 'Già stampato — non puoi annullarlo' });
@@ -155,7 +155,7 @@ router.post('/:id/annulla', requireAuth, async (req, res) => {
 // POST /api/printer/chiusura — staff (passkey): accoda sulla RT il comando
 // fiscale 'lettura' = rapporto X (non chiude) o 'chiusura' = rapporto Z
 // (chiusura fiscale giornaliera — quello che si batte da tastierino la sera).
-router.post('/chiusura', requireElevated, async (req, res) => {
+router.post('/chiusura', requireAuth, requirePower('cassa_chiusura'), async (req, res) => {
   const tipo = req.body?.tipo === 'lettura' ? 'lettura' : 'chiusura';
   const esiste = await PrintJob.findOne({ tipo: { $in: ['lettura', 'chiusura'] }, stato: { $in: ['coda', 'inviato'] } });
   if (esiste) return res.json(esiste);

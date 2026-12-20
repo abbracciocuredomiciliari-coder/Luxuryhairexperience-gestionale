@@ -4,7 +4,7 @@ import Client from '../models/Client';
 import Appointment from '../models/Appointment';
 import Order from '../models/Order';
 import Consultation from '../models/Consultation';
-import { requireAuth, requireElevated, isElevated } from '../middleware/auth';
+import { requireAuth, requirePower, isElevated } from '../middleware/auth';
 
 const router = Router();
 router.use(requireAuth);
@@ -52,7 +52,7 @@ router.get('/compleanni/oggi', async (req, res) => {
 
 // POST /api/clients/auguri/ora — rilancia subito il controllo compleanni (test o
 // dopo aver attivato SMTP). Protetto: non deve essere alla portata del personale.
-router.post('/auguri/ora', requireElevated, async (_req, res) => {
+router.post('/auguri/ora', requirePower('admin'), async (_req, res) => {
   const { inviaAuguriOggi } = await import('../jobs/compleanni');
   res.json(await inviaAuguriOggi());
 });
@@ -165,7 +165,7 @@ router.patch('/:id', async (req, res) => {
 
 // POST /api/clients/:id/link-accesso — genera/rigenera il link magico della cartella.
 // Quando sarà configurato SMTP, lo stesso token verrà inviato via email.
-router.post('/:id/link-accesso', requireElevated, async (req, res) => {
+router.post('/:id/link-accesso', requirePower('admin'), async (req, res) => {
   const c = await Client.findById(req.params.id);
   if (!c) return res.status(404).json({ message: 'Cliente non trovato' });
   c.accessToken = crypto.randomBytes(24).toString('hex');

@@ -8,7 +8,7 @@ import Buono from '../models/Buono';
 import Appointment from '../models/Appointment';
 import Client from '../models/Client';
 import Operator from '../models/Operator';
-import { requireAuth, requireElevated } from '../middleware/auth';
+import { requireAuth, requirePower, opAttivo } from '../middleware/auth';
 
 const nuovoCodiceBuono = () => `LUX-BUONO-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
 
@@ -51,7 +51,7 @@ router.get('/cortesia/:codice', async (req, res) => {
 
 // GET /api/sales/utile?from=&to= — margine articoli: vendite non stornate
 // + ordini sito non annullati, raggruppato per articolo.
-router.get('/utile', requireElevated, async (req, res) => {
+router.get('/utile', requirePower('storico'), async (req, res) => {
   const { from, to } = req.query;
   const range: any = {};
   if (from) range.$gte = new Date(`${from}T00:00:00`);
@@ -118,7 +118,7 @@ async function scaricaRighe(righe: any[]) {
 // GET /api/sales/report/periodo?from&to — ripartizione del venduto:
 // parrucchiere (servizi/prestazioni) vs abbigliamento (articoli boutique)
 // + incassato per operatore (righe libere e appuntamenti). Passkey.
-router.get('/report/periodo', requireElevated, async (req, res) => {
+router.get('/report/periodo', requirePower('storico'), async (req, res) => {
   const { from, to } = req.query;
   const q: any = { stornata: false };
   if (from || to) {
@@ -216,7 +216,7 @@ router.get('/buono/:codice', async (req, res) => {
 
 // POST /api/sales/buono/:codice/email — manda il buono via email alla cliente
 // (per quando non si può stampare). {email, nome?}
-router.post('/buono/:codice/email', requireElevated, async (req, res) => {
+router.post('/buono/:codice/email', requirePower('reso_cambio'), async (req, res) => {
   const email = String(req.body?.email || '').toLowerCase().trim();
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return res.status(400).json({ message: 'Email non valida' });
   const b = await Buono.findOne({ codice: String(req.params.codice).toUpperCase().trim() });
@@ -230,15 +230,17 @@ router.post('/buono/:codice/email', requireElevated, async (req, res) => {
 });
 
 // GET /api/sales/buoni — elenco buoni emessi (passkey)
-router.get('/buoni', requireElevated, async (_req, res) => {
+router.get('/buoni', requirePower('reso_cambio'), async (_req, res) => {
   res.json(await Buono.find().populate('client', 'firstName lastName').sort({ emessoIl: -1 }).limit(100));
 });
 
 // POST /api/sales — vendita: scarico scorte + incasso automatico in cassa.
 // codiceBuono opzionale: il buono copre fino al suo residuo, la differenza
 // entra in cassa col metodo scelto (se il buono copre tutto, cassa = 0).
-router.post('/', async (req, res) => {
-  const { righe, metodo, clientId, note, codiceBuono } = req.body || {};
+router.post('/', requirePower('vendita'), async (req, res) => {
+  const { righe, metodo, clientId, note, codiceBuono, cassiere } = req.body || {};
+  // Sulla cassa touch il cassiere è l'operatore identificato (token verificato)
+  const cass = opAttivo(req)?.nome || String(cassiere || '');
   if (!Array.isArray(righe) || !righe.length) return res.status(400).json({ message: 'Righe vendita obbligatorie' });
   try {
     // Validazione buono prima di toccare scorte/cassa
@@ -279,6 +281,7 @@ router.post('/', async (req, res) => {
           tipo: 'entrata', reparto, metodo: metodo || 'contanti',
           importoCent: daIncassareCent,
           nota: `Vendita n. ${numero}${buono ? ` (buono ${buono.codice}: -€${(buonoCent / 100).toFixed(2)})` : ''}`,
+          operatore: cass,
           automatico: true, collegamento: { tipo: 'sale' },
         });
       }
@@ -286,6 +289,7 @@ router.post('/', async (req, res) => {
         sale = await Sale.create({
           numero, righe, totaleCent, ivaCent, utileCent, metodo: metodo || 'contanti',
           client: clientId || undefined, note: note || '', cashMovement: mov?._id,
+          cassiere: cass,
           buonoUsato: buono ? { buono: buono._id, codice: buono.codice, importoCent: buonoCent } : undefined,
         });
         if (mov) { mov.collegamento!.rifId = sale._id; await mov.save(); }
@@ -312,7 +316,7 @@ router.post('/', async (req, res) => {
 // POST /api/sales/:id/storno — storno interno: ripristina scorte e crea
 // movimento compensativo in cassa. NON annulla documenti fiscali emessi.
 // Idempotente: il flag stornata si imposta atomicamente una sola volta.
-router.post('/:id/storno', requireElevated, async (req, res) => {
+router.post('/:id/storno', requirePower('storno'), async (req, res) => {
   const { motivo } = req.body || {};
   try {
     const sale = await Sale.findOneAndUpdate(
@@ -355,7 +359,7 @@ router.post('/:id/storno', requireElevated, async (req, res) => {
 //  · modalita 'cassa' (default) → esce l'importo dalla cassa
 //  · modalita 'buono'          → niente uscita cassa, si emette un buono
 //    spendibile in negozio (anche solo in parte: il residuo resta sul buono)
-router.post('/:id/storno-riga', requireElevated, async (req, res) => {
+router.post('/:id/storno-riga', requirePower('reso_cambio'), async (req, res) => {
   const { indice, quantita, motivo, modalita } = req.body || {};
   try {
     const sale = await Sale.findById(req.params.id);

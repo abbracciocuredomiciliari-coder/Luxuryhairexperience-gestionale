@@ -7,6 +7,7 @@ export interface AuthRequest extends Request {
   userId?: string;
   userRole?: string;
   clientId?: string;
+  op?: { id: string; nome: string; permessi: string[] } | null;
 }
 
 // Token interni (admin/staff)
@@ -73,6 +74,41 @@ export async function requireElevated(req: AuthRequest, res: Response, next: Nex
 
 // Per endpoint che restano aperti ma mascherano dati sensibili (contatti)
 export function isElevated(req: Request) { return checkElev(req); }
+
+// ── Operatore cassa touch: token personale (header x-operator) ──────────────
+// Il PIN personale (assegnato dal titolare) identifica l'operatore → JWT con
+// permessi valido un turno (12h). 'master' nei permessi = nessun limite.
+// I lucchetti stealth (cassa completa, vendite da battere) restano SOLO
+// elevazione passkey: nessun token operatore li apre.
+export const signOp = (op: { _id: any; nome: string; permessi?: string[] }) =>
+  jwt.sign({ type: 'op', opId: String(op._id), nome: op.nome, permessi: op.permessi || [] }, JWT_SECRET, { expiresIn: '12h' });
+
+// Legge l'eventuale token operatore senza bloccare: popola req.op
+export function opAttivo(req: AuthRequest) {
+  if (req.op !== undefined) return req.op;
+  req.op = null;
+  const t = String(req.headers['x-operator'] || '');
+  if (t) {
+    try {
+      const p = jwt.verify(t, JWT_SECRET) as any;
+      if (p.type === 'op' && p.opId) req.op = { id: String(p.opId), nome: String(p.nome || ''), permessi: p.permessi || [] };
+    } catch { /* token op scaduto o non valido */ }
+  }
+  return req.op;
+}
+
+// L'utente admin del gestionale (titolare) non ha limiti; lo sblocco passkey
+// resta valido; altrimenti serve il permesso personale dell'operatore touch.
+export function requirePower(perm: string) {
+  return async (req: AuthRequest, res: Response, next: NextFunction) => {
+    if (req.userRole === 'admin') return next();
+    const op = opAttivo(req);
+    if (op && (op.permessi.includes('master') || op.permessi.includes(perm))) return next();
+    if (await checkElev(req)) return next();
+    // opDenied (non locked): non deve aprire il PIN stealth del gestionale
+    return res.status(403).json({ message: 'Funzione non autorizzata per questo operatore', opDenied: true });
+  };
+}
 
 // Token clienti (link magico cartella) — solo accesso alla propria cartella
 export function requireClient(req: AuthRequest, res: Response, next: NextFunction) {
