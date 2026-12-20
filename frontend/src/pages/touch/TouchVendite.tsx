@@ -23,6 +23,8 @@ export default function TouchVendite() {
   const [nota, setNota] = useState('');
   const [clientId, setClientId] = useState('');
   const [clienteNome, setClienteNome] = useState('');
+  const [cercaCli, setCercaCli] = useState('');
+  const [listaCli, setListaCli] = useState<any[]>([]);
   const [buonoCod, setBuonoCod] = useState('');
   const [buonoInfo, setBuonoInfo] = useState<any | null>(null);
   const [scPerc, setScPerc] = useState('');
@@ -269,7 +271,31 @@ export default function TouchVendite() {
       {/* ── DESTRA: carrello ── */}
       <aside className="tvend-cart">
         <div className="trow between"><h3>Carrello</h3><span className="tag-sage">{righe.length} voci</span></div>
-        {clienteNome && <div className="muted small">👤 {clienteNome}</div>}
+        {/* Cliente registrata a cui intestare il pagamento */}
+        {clienteNome ? (
+          <div className="tvend-buono">👤 {clienteNome} <button className="linkbtn" onClick={() => { setClientId(''); setClienteNome(''); }}>togli</button></div>
+        ) : (
+          <div className="trow" style={{ position: 'relative' }}>
+            <input className="tinput" style={{ flex: 1 }} placeholder="👤 Cliente registrata — cerca nome o telefono" value={cercaCli}
+              onChange={e => {
+                setCercaCli(e.target.value);
+                if (!listaCli.length) api.get('/clients').then(r => setListaCli(r.data || [])).catch(() => {});
+              }} />
+            {cercaCli.trim().length >= 2 && (
+              <div className="tcdrop">
+                {listaCli.filter((c: any) =>
+                  `${c.firstName} ${c.lastName} ${c.phone || ''}`.toLowerCase().includes(cercaCli.toLowerCase())
+                ).slice(0, 6).map((c: any) => (
+                  <button key={c._id} className="tcdrop-item" onClick={() => {
+                    setClientId(c._id); setClienteNome(`${c.firstName} ${c.lastName}`); setCercaCli('');
+                  }}>{c.firstName} {c.lastName} <small className="muted">{c.phone || ''}</small></button>
+                ))}
+                {!listaCli.filter((c: any) => `${c.firstName} ${c.lastName} ${c.phone || ''}`.toLowerCase().includes(cercaCli.toLowerCase())).length &&
+                  <div className="muted small" style={{ padding: 10 }}>Nessuna cliente trovata — registrala da Appuntamenti o da Clienti.</div>}
+              </div>
+            )}
+          </div>
+        )}
         <div className="tcart-list">
           {righe.map((r, i) => (
             <div key={i} className="tcart-riga">
