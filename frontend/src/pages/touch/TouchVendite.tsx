@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import api from '../../api';
+import { usePasskey } from '../../context/Passkey';
 import { useTouchOp } from './TouchShell';
 
 const euro = (c: number) => `€ ${(c / 100).toFixed(2).replace('.', ',')}`;
@@ -40,6 +41,19 @@ export default function TouchVendite() {
   const [libDesc, setLibDesc] = useState(''); const [libSc, setLibSc] = useState(0); const [libMode, setLibMode] = useState<'prezzo' | 'sconto'>('prezzo');
   const [storico, setStorico] = useState<any[] | null>(null);
   const [resV, setResV] = useState<any | null>(null);
+  // 🔒 stealth "da battere" — IDENTICO alla pagina Vendite del gestionale:
+  // lucchetto chiuso = nello storico si vedono solo scontrini emessi/a mano;
+  // click 🔒 silenzioso → PIN invisibile + Invio → 30 min di vista completa.
+  const { elev, conferma: confermaPin } = usePasskey();
+  const [dabTick, setDabTick] = useState(0);
+  const [dabShowN, setDabShowN] = useState(false);
+  useEffect(() => { const t = setInterval(() => setDabTick(Date.now()), 15000); return () => clearInterval(t); }, []);
+  const dabLocked = () => localStorage.getItem('lux_dab_lock') === '1';
+  const dabOk = dabTick >= 0 && Date.now() - Number(localStorage.getItem('lux_dab_ts') || 0) < 30 * 60 * 1000 && !dabLocked();
+  const apriDab = () => { localStorage.setItem('lux_dab_ts', String(Date.now())); localStorage.removeItem('lux_dab_lock'); setDabTick(Date.now()); };
+  const chiudiDab = () => { localStorage.removeItem('lux_dab_ts'); localStorage.setItem('lux_dab_lock', '1'); setDabTick(Date.now()); setResV(null); };
+  const fiscOk = (v: any) => !!v.rifFiscale?.numero || v.rifFiscale?.stato === 'manuale';
+  const storicoVis = (storico || []).filter(v => dabOk || fiscOk(v) || v.stornata);
 
   // ── Caricamento ──
   const caricaStorico = () => api.get('/sales', { params: { limit: 25 } }).then(r => setStorico(r.data || [])).catch(() => setStorico([]));
@@ -444,9 +458,25 @@ export default function TouchVendite() {
       {storico && (
         <div className="pk-overlay" onClick={() => { setStorico(null); setResV(null); }}>
           <div className="tmodal wide" onClick={e => e.stopPropagation()}>
-            <h3>🧾 Ultime vendite</h3>
+            <h3>🧾 Ultime vendite{' '}
+              {dabOk
+                ? <button className="tcassa-lock open" style={{ float: 'right' }} onClick={chiudiDab}>🔓 <b>✕</b></button>
+                : <button className="tcassa-lock" style={{ float: 'right' }} onClick={() => {
+                    if (elev && !dabLocked()) { apriDab(); return; }
+                    setDabShowN(v => !v);
+                  }}>🔒</button>}
+            </h3>
+            {dabShowN && !dabOk && (
+              <input autoFocus type="text" autoComplete="off" data-lpignore="true" data-form-type="other"
+                style={{ opacity: 0, position: 'absolute', width: 1, height: 1, pointerEvents: 'none' }}
+                onKeyDown={async e => {
+                  if (e.key !== 'Enter') return;
+                  const pin = (e.target as HTMLInputElement).value; (e.target as HTMLInputElement).value = '';
+                  if (await confermaPin(pin)) { setDabShowN(false); apriDab(); }
+                }} />
+            )}
             <div className="tstorico">
-              {storico.map(v => (
+              {storicoVis.map(v => (
                 <div key={v._id} className="tstorico-row">
                   <div>
                     <b>#{v.numero}</b> — {v.righe?.map((r: any) => r.descrizione).join(', ').slice(0, 60)}
@@ -477,7 +507,7 @@ export default function TouchVendite() {
                   )}
                 </div>
               ))}
-              {!storico.length && <div className="muted" style={{ padding: 16 }}>Nessuna vendita recente.</div>}
+              {!storicoVis.length && <div className="muted" style={{ padding: 16 }}>Nessuna vendita recente.</div>}
             </div>
             <button className="linkbtn" style={{ marginTop: 10 }} onClick={() => { setStorico(null); setResV(null); }}>Chiudi</button>
           </div>
