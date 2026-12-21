@@ -15,7 +15,8 @@ export const propria = (c: any, op: any) => {
   if (!op?.id || !c) return false;
   const oo = String(c.operatoreOrigine?._id || c.operatoreOrigine || '');
   const ad = String(c.acquisitaDa?._id || c.acquisitaDa || '');
-  return oo === op.id || ad === op.id;
+  const cc = op.cc || [];
+  return oo === op.id || ad === op.id || cc.includes(oo) || cc.includes(ad);
 };
 
 // Contatti coperti di default. Visibili con: passkey stealth, operatore

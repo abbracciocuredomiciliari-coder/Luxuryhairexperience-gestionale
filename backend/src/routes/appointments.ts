@@ -32,7 +32,9 @@ const maschera = async (req: any, docs: any) => {
     const c = o?.client;
     if (c && !rubrica && !(!!op?.id && (
       String(c.operatoreOrigine?._id || c.operatoreOrigine || '') === op.id ||
-      String(c.acquisitaDa?._id || c.acquisitaDa || '') === op.id))) {
+      String(c.acquisitaDa?._id || c.acquisitaDa || '') === op.id ||
+      (op.cc || []).includes(String(c.operatoreOrigine?._id || c.operatoreOrigine || '')) ||
+      (op.cc || []).includes(String(c.acquisitaDa?._id || c.acquisitaDa || ''))))) {
       if (c.email) c.email = '•••@•••';
       if (c.phone) c.phone = '••••••';
     }

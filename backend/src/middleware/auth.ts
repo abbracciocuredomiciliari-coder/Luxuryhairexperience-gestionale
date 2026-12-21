@@ -7,7 +7,7 @@ export interface AuthRequest extends Request {
   userId?: string;
   userRole?: string;
   clientId?: string;
-  op?: { id: string; nome: string; permessi: string[] } | null;
+  op?: { id: string; nome: string; permessi: string[]; cc?: string[] } | null;
 }
 
 // Token interni (admin/staff)
@@ -80,8 +80,8 @@ export function isElevated(req: Request) { return checkElev(req); }
 // permessi valido un turno (12h). 'master' nei permessi = nessun limite.
 // I lucchetti stealth (cassa completa, vendite da battere) restano SOLO
 // elevazione passkey: nessun token operatore li apre.
-export const signOp = (op: { _id: any; nome: string; permessi?: string[] }) =>
-  jwt.sign({ type: 'op', opId: String(op._id), nome: op.nome, permessi: op.permessi || [] }, JWT_SECRET, { expiresIn: '12h' });
+export const signOp = (op: { _id: any; nome: string; permessi?: string[]; condividiClienti?: any[] }) =>
+  jwt.sign({ type: 'op', opId: String(op._id), nome: op.nome, permessi: op.permessi || [], cc: (op.condividiClienti || []).map(String) }, JWT_SECRET, { expiresIn: '12h' });
 
 // Legge l'eventuale token operatore senza bloccare: popola req.op
 export function opAttivo(req: AuthRequest) {
@@ -91,7 +91,7 @@ export function opAttivo(req: AuthRequest) {
   if (t) {
     try {
       const p = jwt.verify(t, JWT_SECRET) as any;
-      if (p.type === 'op' && p.opId) req.op = { id: String(p.opId), nome: String(p.nome || ''), permessi: p.permessi || [] };
+      if (p.type === 'op' && p.opId) req.op = { id: String(p.opId), nome: String(p.nome || ''), permessi: p.permessi || [], cc: p.cc || [] };
     } catch { /* token op scaduto o non valido */ }
   }
   return req.op;

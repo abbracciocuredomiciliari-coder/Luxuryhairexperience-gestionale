@@ -23,6 +23,9 @@ const operatorSchema = new mongoose.Schema({
   pinHash: { type: String, select: false },
   // Permessi sulla cassa touch (assegnati dal titolare). 'master' = nessun limite.
   permessi: [{ type: String }],
+  // Vede i contatti delle clienti di questi altri operatori (es. due profili
+  // della stessa persona: "Michele" e "Michele pacchetto" condividono tutto).
+  condividiClienti: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Operator' }],
   ordine: { type: Number, default: 0 },
   // Profilo pubblico "La nostra squadra" sul sito
   descrizione: { type: String, default: '' },        // presentazione / caratteristiche lavorative

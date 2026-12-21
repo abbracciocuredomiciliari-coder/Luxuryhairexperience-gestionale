@@ -344,6 +344,20 @@ export default function Operatori() {
                 ))}
               </div>
               <small className="muted">Salva con "Salva turni e reparti" — i lucchetti stealth (vendite da battere, cassa completa) restano protetti dalla passkey segreta per tutti, anche per master.</small>
+
+              <h4 className="mt">Condivisione clienti <small className="muted">— vede i telefoni anche delle clienti di:</small></h4>
+              <div className="row wrap">
+                {operatori.filter(x => x._id !== o._id && x.attivo).map(x => (
+                  <label key={x._id} className="checkrow" style={{ minWidth: 200 }}>
+                    <input type="checkbox"
+                      checked={(edit.condividiClienti || []).map(String).includes(String(x._id))}
+                      onChange={e => setEdit({ ...edit, condividiClienti: e.target.checked ? [...(edit.condividiClienti || []), x._id] : (edit.condividiClienti || []).filter((id: any) => String(id) !== String(x._id)) })} />
+                    {x.nome}
+                  </label>
+                ))}
+                {operatori.filter(x => x._id !== o._id && x.attivo).length === 0 && <span className="muted small">Nessun altro operatore.</span>}
+              </div>
+              <small className="muted">Per due profili della stessa persona (es. "Michele" e "Michele pacchetto"): spunta qui e sul profilo dell'altro, così vedono le stesse clienti.</small>
             </>
           )}
 

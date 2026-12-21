@@ -27,7 +27,7 @@ router.get('/all', requireAuth, async (_req, res) => {
 router.post('/identify', requireAuth, async (req, res) => {
   const pin = String(req.body?.pin || '');
   if (!PIN_OK(pin)) return res.status(400).json({ message: 'PIN non valido' });
-  const ops = await Operator.find({ attivo: true, pinHash: { $exists: true, $ne: '' } }).select('+pinHash nome permessi');
+  const ops = await Operator.find({ attivo: true, pinHash: { $exists: true, $ne: '' } }).select('+pinHash nome permessi condividiClienti');
   for (const o of ops) {
     if (await bcrypt.compare(pin, (o as any).pinHash)) {
       return res.json({
@@ -64,14 +64,14 @@ router.post('/:id/pin', requireAuth, requirePower('admin'), async (req, res) => 
 });
 
 router.post('/', requireAuth, requirePower('admin'), async (req, res) => {
-  const { nome, reparti, turni, descrizione, foto, mostraSito, prenotabile, permessi } = req.body || {};
+  const { nome, reparti, turni, descrizione, foto, mostraSito, prenotabile, permessi, condividiClienti } = req.body || {};
   if (!nome) return res.status(400).json({ message: 'Nome obbligatorio' });
-  const o = await Operator.create({ nome, reparti: reparti || [], turni, descrizione, foto, mostraSito, prenotabile, permessi: permessi || [] });
+  const o = await Operator.create({ nome, reparti: reparti || [], turni, descrizione, foto, mostraSito, prenotabile, permessi: permessi || [], condividiClienti: condividiClienti || [] });
   res.status(201).json(o);
 });
 
 router.put('/:id', requireAuth, requirePower('admin'), async (req, res) => {
-  const allowed = ['nome', 'reparti', 'attivo', 'ordine', 'turni', 'descrizione', 'foto', 'mostraSito', 'prenotabile', 'permessi'];
+  const allowed = ['nome', 'reparti', 'attivo', 'ordine', 'turni', 'descrizione', 'foto', 'mostraSito', 'prenotabile', 'permessi', 'condividiClienti'];
   const update: any = {};
   allowed.forEach(k => { if (req.body[k] !== undefined) update[k] = req.body[k]; });
   const o = await Operator.findByIdAndUpdate(req.params.id, update, { new: true });
