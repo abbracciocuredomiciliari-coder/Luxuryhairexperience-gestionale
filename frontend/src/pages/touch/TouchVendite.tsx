@@ -214,12 +214,50 @@ export default function TouchVendite() {
     try { await api.post('/printer/annullo', { saleId: v._id, zNum }); alert('VOID in coda alla RT ⛔'); }
     catch (e: any) { alert(e?.response?.data?.message || 'Errore VOID'); }
   };
-  const resoRiga = async (v: any, i: number, modalita: 'cassa' | 'buono') => {
+  const resoRiga = async (v: any, i: number, modalita: 'cassa' | 'buono' | 'cambio') => {
     try {
-      const { data } = await api.post(`/sales/${v._id}/storno-riga`, { indice: i, quantita: 1, motivo: 'reso da cassa touch', modalita });
-      alert(modalita === 'buono' ? `Buono emesso: ${data?.buono?.codice || '—'}` : 'Reso registrato — importo uscito dalla cassa');
-      caricaStorico(); setResV(null);
+      const { data } = await api.post(`/sales/${v._id}/storno-riga`, { indice: i, quantita: 1, motivo: 'reso da cassa touch', modalita: modalita === 'cambio' ? 'buono' : modalita });
+      if (modalita === 'cambio') {
+        // Il reso genera il buono interno → si spara l'articolo nuovo (come da gestionale)
+        setResV(data.sale || v);
+        setCambio({ buono: data.buono, righe: [], scan: '', scanMsg: '', metodo: 'contanti' });
+      } else {
+        alert(modalita === 'buono' ? `Buono emesso: ${data?.buono?.codice || '—'}` : 'Reso registrato — importo uscito dalla cassa');
+        setResV(null);
+      }
+      caricaStorico();
     } catch (e: any) { alert(e?.response?.data?.message || 'Errore reso'); }
+  };
+
+  // ⇄ Cambio articolo (stessa logica del gestionale): il reso diventa buono
+  // interno, si spara l'articolo nuovo, il buono chiude la differenza.
+  const [cambio, setCambio] = useState<any | null>(null);
+  const cambioScan = async () => {
+    const code = (cambio?.scan || '').trim();
+    if (!code) return;
+    try {
+      const { data: p } = await api.get(`/products/barcode/${code}`);
+      const i = cambio.righe.findIndex((x: any) => x.rifId === p._id);
+      const righe = i >= 0
+        ? cambio.righe.map((x: any, j: number) => j === i ? { ...x, quantita: x.quantita + 1 } : x)
+        : [...cambio.righe, { tipo: 'prodotto', rifId: p._id, descrizione: p.nome, reparto: 'abbigliamento', quantita: 1, prezzoCent: p.prezzoCent, prezzoListino: p.prezzoCent, scontoPerc: 0, prezzoAcquistoCent: p.prezzoAcquistoCent || 0 }];
+      setCambio({ ...cambio, righe, scan: '', scanMsg: `${p.nome} — ${euro(p.prezzoCent)} · disp. ${p.giacenza}` });
+    } catch { setCambio({ ...cambio, scanMsg: `Codice ${code} non trovato in boutique` }); }
+  };
+  const cambioTot = cambio?.righe.reduce((s: number, r: any) => s + r.prezzoCent * r.quantita, 0) || 0;
+  const cambioDiff = cambioTot - (cambio?.buono?.residuoCent || 0);
+  const confermaCambio = async () => {
+    if (!cambio?.righe.length) return;
+    try {
+      const { data: v } = await api.post('/sales', {
+        righe: cambio.righe, metodo: cambio.metodo,
+        codiceBuono: cambio.buono.codice,
+        note: `Cambio su reso vendita n. ${resV?.numero || ''}`,
+      });
+      if (v?._id) { try { await api.post('/printer/enqueue', { saleId: v._id }); } catch { /* coda RT opzionale */ } }
+      alert(`Cambio registrato — vendita n. ${v.numero}${v?.buonoResiduoCent > 0 ? ` — restano ${euro(v.buonoResiduoCent)} sul buono ${cambio.buono.codice}` : ''}`);
+      setCambio(null); setResV(null); caricaStorico();
+    } catch (e: any) { alert(e?.response?.data?.message || 'Errore cambio'); }
   };
 
   const resto = Math.max(0, cent(ricevuto) - daIncassare);
@@ -456,7 +494,7 @@ export default function TouchVendite() {
 
       {/* ── Storico vendite / reso / void ── */}
       {storico && (
-        <div className="pk-overlay" onClick={() => { setStorico(null); setResV(null); }}>
+        <div className="pk-overlay" onClick={() => { setStorico(null); setResV(null); setCambio(null); }}>
           <div className="tmodal wide" onClick={e => e.stopPropagation()}>
             <h3>🧾 Ultime vendite{' '}
               {dabOk
@@ -494,22 +532,65 @@ export default function TouchVendite() {
                     {can('storno') && !v.stornata && <button className="tbtn warn" title="Storno interno — annulla tutta la vendita e l'incasso" onClick={() => storna(v)}>Storno</button>}
                     {can('void') && v.rifFiscale?.stato === 'emesso' && <button className="tbtn danger" title="VOID fiscale — la RT stampa l'annullamento dello scontrino (solo se il giorno non è chiuso)" onClick={() => voidFiscale(v)}>⛔ VOID</button>}
                   </div>
-                  {resV?._id === v._id && (
+                  {resV?._id === v._id && !cambio && (
                     <div className="tresbox">
                       {v.righe.map((r: any, i: number) => r.stornata ? null : (
                         <div key={i} className="tresrow">
                           <span>{r.quantita}× {r.descrizione} — {euro(r.prezzoCent * r.quantita)}</span>
-                          <button className="tbtn warn" onClick={() => resoRiga(v, i, 'cassa')}>↩ rimborso cassa</button>
-                          <button className="tbtn" onClick={() => resoRiga(v, i, 'buono')}>🎟 buono cambio</button>
+                          <button className="tbtn warn" title="Il cliente riceve i soldi indietro dalla cassa" onClick={() => resoRiga(v, i, 'cassa')}>↩ rimborso cassa</button>
+                          <button className="tbtn" title="Emette un buono LUX spendibile in negozio" onClick={() => resoRiga(v, i, 'buono')}>🎟 buono cambio</button>
+                          <button className="tbtn" title="Il cliente prende un altro articolo — spara il codice del nuovo" onClick={() => resoRiga(v, i, 'cambio')}>⇄ cambio articolo</button>
                         </div>
                       ))}
+                    </div>
+                  )}
+                  {resV?._id === v._id && cambio && (
+                    <div className="tresbox">
+                      <div className="muted small" style={{ marginBottom: 8 }}>
+                        Reso registrato — buono <b>{cambio.buono?.codice}</b> da <b>{euro(cambio.buono?.residuoCent || 0)}</b>. Ora spara l'articolo nuovo:
+                      </div>
+                      <div className="trow" style={{ marginBottom: 8 }}>
+                        <input className="tinput" style={{ flex: 1 }} autoFocus inputMode="text" placeholder="Spara il barcode dell'articolo nuovo + Invio"
+                          value={cambio.scan} onChange={e => setCambio({ ...cambio, scan: e.target.value })}
+                          onKeyDown={e => { if (e.key === 'Enter') cambioScan(); }} />
+                        <button className="tbtn" onClick={cambioScan}>Cerca</button>
+                      </div>
+                      {cambio.scanMsg && <div className="muted small" style={{ marginBottom: 6 }}>{cambio.scanMsg}</div>}
+                      {cambio.righe.map((r: any, ri: number) => (
+                        <div key={ri} className="tresrow">
+                          <span>{r.quantita}× {r.descrizione} — {euro(r.prezzoCent * r.quantita)}</span>
+                          <button className="tcart-del" title="Togli articolo" onClick={() => setCambio({ ...cambio, righe: cambio.righe.filter((_: any, j: number) => j !== ri) })}>✕</button>
+                        </div>
+                      ))}
+                      {cambio.righe.length > 0 && (
+                        <div style={{ margin: '8px 0', fontWeight: 700 }}>
+                          Nuovi articoli {euro(cambioTot)} · buono {euro(cambio.buono?.residuoCent || 0)}
+                          {' → '}
+                          {cambioDiff > 0
+                            ? <span style={{ color: 'var(--forest)' }}>da incassare {euro(cambioDiff)}</span>
+                            : <span>resta sul buono {euro(-cambioDiff)}</span>}
+                        </div>
+                      )}
+                      {cambio.righe.length > 0 && cambioDiff > 0 && (
+                        <div className="trow" style={{ marginBottom: 8 }}>
+                          {(['contanti', 'pos'] as const).map(m => (
+                            <button key={m} className={`tbtn ${cambio.metodo === m ? 'primary' : ''}`} onClick={() => setCambio({ ...cambio, metodo: m })}>{m.toUpperCase()}</button>
+                          ))}
+                        </div>
+                      )}
+                      <div className="trow">
+                        <button className="tbtn primary big" disabled={!cambio.righe.length} onClick={confermaCambio}>
+                          ✓ CONFERMA CAMBIO{cambioDiff > 0 ? ` · incassa ${euro(cambioDiff)}` : ''}
+                        </button>
+                        <button className="tbtn" onClick={() => setCambio(null)}>Indietro</button>
+                      </div>
                     </div>
                   )}
                 </div>
               ))}
               {!storicoVis.length && <div className="muted" style={{ padding: 16 }}>Nessuna vendita recente.</div>}
             </div>
-            <button className="linkbtn" style={{ marginTop: 10 }} onClick={() => { setStorico(null); setResV(null); }}>Chiudi</button>
+            <button className="linkbtn" style={{ marginTop: 10 }} onClick={() => { setStorico(null); setResV(null); setCambio(null); }}>Chiudi</button>
           </div>
         </div>
       )}
