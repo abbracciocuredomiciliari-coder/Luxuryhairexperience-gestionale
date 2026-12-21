@@ -238,7 +238,7 @@ export default function Agenda() {
                 </div>
               )}
               <select value={nuovo.clientId} onChange={e => setNuovo({ ...nuovo, clientId: e.target.value })} size={4} style={{ height: 'auto' }}>
-                {clientiFiltrati.slice(0, 30).map(c => <option key={c._id} value={c._id}>{c.firstName} {c.lastName}{c.email ? ` — ${c.email}` : ''}{c.phone ? ` · ${c.phone}` : ''}</option>)}
+                {clientiFiltrati.map(c => <option key={c._id} value={c._id}>{c.firstName} {c.lastName}{c.email ? ` — ${c.email}` : ''}{c.phone ? ` · ${c.phone}` : ''}</option>)}
               </select>
             </div>
             <div className="field"><span>Servizio</span>
@@ -252,7 +252,7 @@ export default function Agenda() {
             </div>
             <div className="field"><span>Operatore</span>
               <select value={nuovo.operatorId} onChange={e => setNuovo({ ...nuovo, operatorId: e.target.value, ora: '' })}>
-                <option value="">— da assegnare —</option>
+                <option value="">— salone —</option>
                 {opsReparto.map(o => <option key={o._id} value={o._id}>{o.nome}</option>)}
               </select>
             </div>
@@ -301,7 +301,7 @@ export default function Agenda() {
             </div>
           ))}
           <div className="cal-ocol">
-            <div className="opname">Da assegnare<small>senza operatore</small></div>
+            <div className="opname">Salone<small>senza operatore</small></div>
             {senzaOp.map(a => (
               <div key={a._id} className={`appt ${TAG[a.stato]?.c || ''}`} onClick={() => setSel(a)}>
                 <b>{fmtOra(a.data)}</b>
@@ -360,7 +360,7 @@ export default function Agenda() {
           </div>
           <p className="small">
             {sel.service?.nome || 'Servizio da definire in negozio'} · {fmtOra(sel.data)}–{fmtOra(sel.fine)}{sel.service || sel.prezzo ? ` · € ${Number(sel.prezzo ?? sel.service?.prezzo).toFixed(2)}` : ''}
-            <br />Operatore: {sel.operator?.nome || 'da assegnare'} · reparto {sel.reparto} · origine {sel.origine}
+            <br />Operatore: {sel.operator?.nome || 'salone'} · reparto {sel.reparto} · origine {sel.origine}
             {sel.client && (
               <><br />Cliente:{' '}
                 {sel.client.origine === 'operatore' && sel.client.operatoreOrigine
@@ -424,7 +424,7 @@ export default function Agenda() {
               <label className="small">Ora <input type="time" value={moveOra} onChange={e => setMoveOra(e.target.value)} /></label>
               <label className="small">Durata min <input type="number" min={10} step={15} style={{ width: 70 }} value={moveDur} onChange={e => setMoveDur(e.target.value)} /></label>
               <label className="small">Operatore <select value={moveOp} onChange={e => setMoveOp(e.target.value)}>
-                <option value="">— da assegnare —</option>
+                <option value="">— salone —</option>
                 {operatori.filter(opPren).map(o => <option key={o._id} value={o._id}>{o.nome}</option>)}
               </select></label>
               <input placeholder="Note" style={{ flex: 1, minWidth: 160 }} value={moveNote} onChange={e => setMoveNote(e.target.value)} />

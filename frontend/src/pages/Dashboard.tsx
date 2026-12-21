@@ -63,7 +63,7 @@ export default function Dashboard() {
     const n = v.cassiere || 'gestionale';
     op(n).vendite++; if (!v.stornata) op(n).incassatoCent += v.totaleCent || 0;
   });
-  oggi.forEach(a => op(a.operator?.nome || 'Da assegnare').appuntamenti++);
+  oggi.forEach(a => op(a.operator?.nome || 'Salone').appuntamenti++);
   movsOggi.filter(m => !m.automatico).forEach(m => op(m.operatore || 'gestionale').movimenti++);
   const ops = Object.entries(perOp).sort((a, b) => b[1].incassatoCent - a[1].incassatoCent);
 
@@ -151,7 +151,7 @@ export default function Dashboard() {
             <div key={a._id} className="row" style={{ padding: '8px 0', borderBottom: '1px solid var(--line)' }}>
               <strong style={{ minWidth: 48 }}>{fmtOra(a.data)}</strong>
               <span className="grow"><strong>{a.client?.firstName} {a.client?.lastName}</strong> — {a.service?.nome}
-                <small className="muted"> · {a.operator?.nome || 'da assegnare'}</small></span>
+                <small className="muted"> · {a.operator?.nome || 'salone'}</small></span>
               <span className={`tag ${TAG[a.stato]?.c || ''}`}>{TAG[a.stato]?.t || a.stato}</span>
             </div>
           ))}

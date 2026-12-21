@@ -192,7 +192,7 @@ export default function TouchAppuntamenti() {
               <div key={i} className="tcal-hour" style={{ height: PX_ORA }}>{String(ORA_IN + i).padStart(2, '0')}:00</div>
             ))}
           </div>
-          {[...opsVista.map(o => ({ id: String(o._id), nome: o.nome })), { id: '', nome: 'Da assegnare' }].map(col => (
+          {[...opsVista.map(o => ({ id: String(o._id), nome: o.nome })), { id: '', nome: 'Salone' }].map(col => (
             <div key={col.id || 'none'} className="tcal-col">
               <div className="tcal-opname">{col.nome}</div>
               <div className="tcal-grid" style={{ height: (ORA_OUT - ORA_IN) * PX_ORA }}
@@ -276,7 +276,7 @@ export default function TouchAppuntamenti() {
                   <div className="field"><span>Durata (min)</span><input type="number" min={10} step={15} value={moveDur} onChange={e => setMoveDur(e.target.value)} /></div>
                   <div className="field"><span>Operatore</span>
                     <select value={moveOp} onChange={e => setMoveOp(e.target.value)}>
-                      <option value="">— da assegnare —</option>
+                      <option value="">— salone —</option>
                       {opsVista.map(o => <option key={o._id} value={o._id}>{o.nome}</option>)}
                     </select>
                   </div>
@@ -334,7 +334,7 @@ export default function TouchAppuntamenti() {
                   </div>
                 )}
                 <select value={nuovo.clientId} onChange={e => setNuovo({ ...nuovo, clientId: e.target.value })} size={4} className="tselect">
-                  {clientiFiltrati.slice(0, 30).map(c => <option key={c._id} value={c._id}>{c.firstName} {c.lastName}{c.phone ? ` · ${c.phone}` : ''}</option>)}
+                  {clientiFiltrati.map(c => <option key={c._id} value={c._id}>{c.firstName} {c.lastName}{c.phone ? ` · ${c.phone}` : ''}</option>)}
                 </select>
               </div>
               <div className="field"><span>Servizio</span>
@@ -348,7 +348,7 @@ export default function TouchAppuntamenti() {
               </div>
               <div className="field"><span>Operatore</span>
                 <select value={nuovo.operatorId} onChange={e => setNuovo({ ...nuovo, operatorId: e.target.value, ora: '' })}>
-                  <option value="">— da assegnare —</option>
+                  <option value="">— salone —</option>
                   {opsReparto.map(o => <option key={o._id} value={o._id}>{o.nome}</option>)}
                 </select>
               </div>
