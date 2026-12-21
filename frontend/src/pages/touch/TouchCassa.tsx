@@ -14,6 +14,7 @@ export default function TouchCassa() {
   const { op, can } = useTouchOp();
   const { elev, conferma: confermaPin } = usePasskey();
   const [movs, setMovs] = useState<any[]>([]);
+  const [giorno, setGiorno] = useState(oggi());
   const [giornata, setGiornata] = useState<any | null>(null);
   const [chiusure, setChiusure] = useState<any[] | null>(null);
   const [tab, setTab] = useState<'movimenti' | 'chiusura' | 'storico'>('movimenti');
@@ -36,8 +37,8 @@ export default function TouchCassa() {
     const par = cassaOk ? {} : { fiscali: '1' }; // vista pubblica: solo scontrini emessi
     try {
       const [m, g] = await Promise.all([
-        api.get('/cash/movimenti', { params: { from: oggi(), to: oggi(), ...par } }),
-        api.get(`/cash/giornata/${oggi()}`, { params: par }),
+        api.get('/cash/movimenti', { params: { from: giorno, to: giorno, ...par } }),
+        api.get(`/cash/giornata/${giorno}`, { params: par }),
       ]);
       setMovs(m.data || []); setGiornata(g.data);
       const v: Record<string, string> = {};
@@ -45,7 +46,7 @@ export default function TouchCassa() {
       setVerif(v);
     } catch { /* permessi mancanti → schermata avvisa */ }
     if (cassaOk && can('cassa_chiusura')) api.get('/cash/chiusure').then(r => setChiusure(r.data || [])).catch(() => {});
-  }, [cassaOk, can]);
+  }, [cassaOk, can, giorno]);
 
   useEffect(() => { carica(); const t = setInterval(carica, 20000); return () => clearInterval(t); }, [carica]);
 
@@ -54,7 +55,7 @@ export default function TouchCassa() {
     if (imp <= 0) return;
     setBusy(true); setMsg('');
     try {
-      await api.post('/cash/movimenti', { tipo: mov, importoCent: imp, metodo: mMetodo, reparto: mReparto, nota: mNota });
+      await api.post('/cash/movimenti', { tipo: mov, importoCent: imp, metodo: mMetodo, reparto: mReparto, nota: mNota, data: giorno });
       setMov(''); setMPrezzo(''); setMNota(''); carica();
     } catch (e: any) { setMsg(e?.response?.data?.message || 'Errore movimento'); }
     finally { setBusy(false); }
@@ -65,18 +66,18 @@ export default function TouchCassa() {
     catch (e: any) { alert(e?.response?.data?.message || 'Errore'); }
   };
   const riapriGiornata = async () => {
-    if (!window.confirm('Riaprire la giornata di oggi? Solo il master può farlo.')) return;
+    if (!window.confirm(`Riaprire la giornata ${giorno}? Solo il master può farlo.`)) return;
     setMsg('');
-    try { await api.post(`/cash/chiusura/${oggi()}/riapri`); carica(); }
+    try { await api.post(`/cash/chiusura/${giorno}/riapri`); carica(); }
     catch (e: any) { setMsg(e?.response?.data?.message || 'Errore riapertura — serve il master'); }
   };
 
   const chiudiGiornata = async () => {
-    if (!confirm('Chiudere la giornata di cassa con gli importi verificati?')) return;
+    if (!confirm(`Chiudere la giornata ${giorno} con gli importi verificati?`)) return;
     setBusy(true);
     try {
       await api.post('/cash/chiusura', {
-        giorno: oggi(), chiusaDa: `touch:${op.nome}`,
+        giorno, chiusaDa: `touch:${op.nome}`,
         perMetodo: (giornata?.perMetodo || []).map((p: any) => ({ metodo: p.metodo, attesoCent: p.attesoCent, verificatoCent: cent(verif[p.metodo] || '0') })),
       });
       carica();
@@ -92,13 +93,16 @@ export default function TouchCassa() {
 
   const entrate = giornata?.entrateCent || 0, uscite = giornata?.usciteCent || 0;
   const tipoBadge = (m: any) => m.automatico ? (m.tipo === 'entrata' ? 'vendita' : 'auto') : 'manuale';
+  const isOggi = giorno === oggi();
+  const labelGiorno = isOggi ? 'oggi' : new Date(giorno + 'T12:00:00').toLocaleDateString('it-IT', { weekday: 'short', day: '2-digit', month: '2-digit' });
+  const spostaGiorno = (d: number) => { const t = new Date(giorno + 'T12:00:00'); t.setDate(t.getDate() + d); setGiorno(t.toISOString().slice(0, 10)); };
 
   return (
     <div className="tcassa">
       {/* ── Testata: totali + lucchetto ── */}
       <div className="tcassa-head">
-        <div className="tkpi"><span>Entrate oggi</span><b className="pos">{euro(entrate)}</b></div>
-        <div className="tkpi"><span>Uscite oggi</span><b className="neg">{euro(uscite)}</b></div>
+        <div className="tkpi"><span>Entrate {labelGiorno}</span><b className="pos">{euro(entrate)}</b></div>
+        <div className="tkpi"><span>Uscite {labelGiorno}</span><b className="neg">{euro(uscite)}</b></div>
         <div className="tkpi"><span>Saldo</span><b>{euro(entrate - uscite)}</b></div>
         {giornata?.chiusura && <div className="tkpi ok"><span>Giornata</span><b>Chiusa ✓</b></div>}
         <div className="tkpi lock">
@@ -111,6 +115,16 @@ export default function TouchCassa() {
             }}>🔒</button>
           )}
         </div>
+      </div>
+
+      {/* ── Giorno visto: ieri/passati consultabili come sul gestionale ── */}
+      <div className="row" style={{ gap: 8, margin: '8px 0', alignItems: 'center' }}>
+        <button className="tbtn sm" onClick={() => spostaGiorno(-1)}>‹</button>
+        <input type="date" className="tinput" style={{ width: 'auto', padding: '6px 10px' }} value={giorno} max={oggi()}
+          onChange={e => { if (e.target.value) setGiorno(e.target.value); }} />
+        <button className="tbtn sm" disabled={isOggi} onClick={() => spostaGiorno(1)}>›</button>
+        {!isOggi && <button className="tbtn sm" onClick={() => setGiorno(oggi())}>Oggi</button>}
+        {giornata?.chiusura && <span className="tag-sage">giornata chiusa ✓</span>}
       </div>
       {cassaShowN && !cassaOk && (
         <input autoFocus type="text" autoComplete="off" data-lpignore="true" data-form-type="other"
@@ -152,18 +166,16 @@ export default function TouchCassa() {
               {can('cassa_mov') && !m.automatico && <button className="tcart-del" title="Elimina questo movimento manuale" onClick={() => eliminaMov(m._id)}>✕</button>}
             </div>
           ))}
-          {!movs.length && <div className="muted" style={{ padding: 20 }}>{cassaOk ? 'Nessun movimento oggi.' : 'Nessuno scontrino emesso oggi.'}</div>}
+          {!movs.length && <div className="muted" style={{ padding: 20 }}>{cassaOk ? `Nessun movimento ${isOggi ? 'oggi' : 'il ' + labelGiorno}.` : `Nessuno scontrino emesso ${isOggi ? 'oggi' : 'il ' + labelGiorno}.`}</div>}
         </div>
       )}
 
       {/* ── Chiusura ── */}
       {tab === 'chiusura' && (
         <div className="tlist">
-          {!cassaOk ? (
-            <p className="muted">Contenuto riservato — gli importi della chiusura si vedono solo con la cassa completa (🔒 in alto → passkey invisibile + Invio).</p>
-          ) : giornata?.chiusura ? (
+          {!cassaOk ? null : giornata?.chiusura ? (
             <div className="tmodal-flat">
-              <p className="muted">Giornata già chiusa{giornata.chiusura.chiusaDa ? ` da ${giornata.chiusura.chiusaDa}` : ''}.</p>
+              <p className="muted">Giornata {giorno} già chiusa{giornata.chiusura.chiusaDa ? ` da ${giornata.chiusura.chiusaDa}` : ''}.</p>
               {can('admin') && <button className="tbtn" onClick={riapriGiornata}>🔓 Riapri giornata (solo master)</button>}
               {giornata.chiusura.perMetodo.map((p: any) => (
                 <div key={p.metodo} className="tlist-row">
@@ -189,7 +201,7 @@ export default function TouchCassa() {
             </div>
           ) : can('cassa_chiusura') ? (
             <div className="tmodal-flat">
-              <h3>Chiusura di oggi — conta i soldi veri</h3>
+              <h3>Chiusura {isOggi ? 'di oggi' : `del ${labelGiorno}`} — conta i soldi veri</h3>
               {giornata?.perMetodo?.map((p: any) => (
                 <div key={p.metodo} className="tlist-row">
                   <b style={{ textTransform: 'capitalize', minWidth: 90 }}>{p.metodo}</b>
@@ -237,12 +249,10 @@ export default function TouchCassa() {
       {/* ── Storico chiusure ── */}
       {tab === 'storico' && (
         <div className="tlist">
-          {!cassaOk ? (
-            <p className="muted">Contenuto riservato — apri la cassa completa con il 🔒 in alto.</p>
-          ) : !can('cassa_chiusura') ? (
+          {!cassaOk ? null : !can('cassa_chiusura') ? (
             <p className="muted">Lo storico chiusure richiede il permesso "chiusura cassa" — chiedi al titolare di spuntarlo sulla tua scheda operatore.</p>
           ) : (chiusure || []).map(c => (
-            <div key={c._id} className="tlist-row">
+            <div key={c._id} className="tlist-row" style={{ cursor: 'pointer' }} onClick={() => { setGiorno(c.giorno); setTab('movimenti'); }}>
               <b>{new Date(c.giorno + 'T12:00:00').toLocaleDateString('it-IT', { weekday: 'short', day: '2-digit', month: '2-digit' })}</b>
               <span className="muted">{c.chiusaDa || ''}</span>
               <span className="pos">+{euro(c.entrateCent)}</span>
