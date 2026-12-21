@@ -234,7 +234,9 @@ while ($true) {
       try {
         $body = Invoke-Printer $xml "stampa scontrino vendita n.$($j.numeroVendita)"
         $num = ''; $zn = ''
-        if ($body -match '(?:receiptNumber|fiscalReceiptNumber|zReportNumber)="(\d+)"') { $num = $Matches[1] }
+        # Attenzione: zReportNumber e' la CHIUSURA, non il numero scontrino —
+        # prenderlo per errore manda il VOID su un documento sbagliato (esce 0)
+        if ($body -match '(?:fiscalReceiptNumber|receiptNumber)="(\d+)"') { $num = $Matches[1] }
         if ($body -match 'zReportNumber="(\d+)"') { $zn = $Matches[1] }
         Invoke-RestMethod -Uri "$SERVER/api/printer/$($j._id)/report" -Method Post -Headers $headers `
           -ContentType 'application/json' -Body (@{ ok = $true; numero = $num; z = $zn } | ConvertTo-Json) | Out-Null

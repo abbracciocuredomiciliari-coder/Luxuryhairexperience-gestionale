@@ -353,23 +353,29 @@ router.post('/:id/storno', requirePower('storno'), async (req, res) => {
       const esiste = await Sale.findById(req.params.id);
       return res.status(esiste ? 409 : 404).json({ message: esiste ? 'Vendita già stornata' : 'Vendita non trovata' });
     }
-    // Ripristino scorte
+    // Ripristino scorte (le righe già rese sono già rientrate dal reso)
     for (const r of sale.righe) {
-      if (r.tipo === 'prodotto' && r.rifId) {
+      if (r.tipo === 'prodotto' && r.rifId && !r.stornata) {
         await Product.findByIdAndUpdate(r.rifId, { $inc: { giacenza: r.quantita } });
       }
     }
     // Card emesse da questa vendita → disattivate
     await ClientCard.updateMany({ sale: sale._id }, { $set: { attiva: false } });
-    // Compensazione cassa (indice univoco su collegamento → mai doppia)
-    const esiste = await CashMovement.findOne({ 'collegamento.tipo': 'storno', 'collegamento.rifId': sale._id });
-    if (!esiste) {
-      await CashMovement.create({
-        tipo: 'uscita', reparto: sale.righe[0]?.reparto || 'altro', metodo: sale.metodo,
-        importoCent: sale.totaleCent,
-        nota: `Storno vendita n. ${sale.numero}${motivo ? `: ${motivo}` : ''}`,
-        automatico: true, collegamento: { tipo: 'storno', rifId: sale._id },
+    // Compensazione cassa dell'importo ancora attivo: i resi hanno già le loro
+    // uscite ("Reso riga vendita"), quindi il dedup è solo sullo storno totale.
+    if (sale.totaleCent > 0) {
+      const esiste = await CashMovement.findOne({
+        'collegamento.tipo': 'storno', 'collegamento.rifId': sale._id,
+        nota: new RegExp(`^Storno vendita n\\. ${sale.numero}\\b`),
       });
+      if (!esiste) {
+        await CashMovement.create({
+          tipo: 'uscita', reparto: sale.righe[0]?.reparto || 'altro', metodo: sale.metodo,
+          importoCent: sale.totaleCent,
+          nota: `Storno vendita n. ${sale.numero}${motivo ? `: ${motivo}` : ''}`,
+          automatico: true, collegamento: { tipo: 'storno', rifId: sale._id },
+        });
+      }
     }
     res.json(sale);
   } catch (e: any) {

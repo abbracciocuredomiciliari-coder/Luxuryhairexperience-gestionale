@@ -5,6 +5,9 @@ import AdmZip from 'adm-zip';
 import Sale from '../models/Sale';
 import PrintJob from '../models/PrintJob';
 import Buono from '../models/Buono';
+import Product from '../models/Product';
+import CashMovement from '../models/CashMovement';
+import ClientCard from '../models/ClientCard';
 import { requireAuth, requirePower } from '../middleware/auth';
 
 const router = Router();
@@ -87,6 +90,8 @@ router.post('/annullo', requireAuth, requirePower('void'), async (req, res) => {
   const docNum = sale.rifFiscale?.numero;
   if (!docNum || sale.rifFiscale?.stato !== 'emesso')
     return res.status(400).json({ message: 'Nessuno scontrino fiscale emesso da annullare' });
+  if (!/^\d+$/.test(String(docNum)))
+    return res.status(400).json({ message: `Numero scontrino "${docNum}" non valido — il VOID va battuto a mano sul tastierino della RT` });
   const zNum = String(req.body?.zNum || sale.rifFiscale?.zNum || '').trim();
   if (!zNum) return res.status(400).json({ message: 'Serve il numero della chiusura Z di quel giorno (lo leggi sullo scontrino o sul rapporto Z)' });
   const iso = sale.rifFiscale?.data || new Date().toISOString().slice(0, 10);
@@ -190,9 +195,32 @@ router.post('/:id/report', agente, async (req, res) => {
     if (j.sale && j.tipo === 'scontrino') await Sale.findByIdAndUpdate(j.sale, {
       rifFiscale: { numero: numero || 'auto', data: new Date().toISOString().slice(0, 10), matricola: '99IEB002430', zNum: String(z || ''), stato: 'emesso' },
     }).catch(() => {});
-    if (j.sale && j.tipo === 'annullo') await Sale.findByIdAndUpdate(j.sale, {
-      'rifFiscale.stato': 'annullato', stornata: true, stornataIl: new Date(), motivoStorno: 'VOID fiscale su RT',
-    }).catch(() => {});
+    // VOID riuscito: lo scontrino è annullato in RT → la vendita vale come
+    // stornata IN TUTTO. Se lo storno interno non era già stato fatto,
+    // compensa qui (scorte, card, cassa) per le righe non già rese — il reso
+    // precedente ha già coperto le sue. Idempotente su rifFiscale.stato.
+    if (j.sale && j.tipo === 'annullo') {
+      const sale = await Sale.findById(j.sale).catch(() => null);
+      if (sale && sale.rifFiscale?.stato !== 'annullato') {
+        if (!sale.stornata) {
+          for (const r of sale.righe) {
+            if (!r.stornata && r.tipo === 'prodotto' && r.rifId) {
+              await Product.findByIdAndUpdate(r.rifId, { $inc: { giacenza: r.quantita } }).catch(() => {});
+            }
+          }
+          await ClientCard.updateMany({ sale: sale._id }, { $set: { attiva: false } }).catch(() => {});
+          if (sale.totaleCent > 0) await CashMovement.create({
+            tipo: 'uscita', reparto: sale.righe[0]?.reparto || 'altro', metodo: sale.metodo,
+            importoCent: sale.totaleCent,
+            nota: `VOID scontrino RT n. ${j.void?.docNum || '?'} — storno vendita n. ${sale.numero}`,
+            automatico: true, collegamento: { tipo: 'storno', rifId: sale._id },
+          }).catch(() => {});
+          sale.stornata = true; sale.stornataIl = new Date(); sale.motivoStorno = 'VOID fiscale su RT';
+        }
+        sale.rifFiscale = { ...sale.rifFiscale, stato: 'annullato' } as any;
+        await sale.save().catch(() => {});
+      }
+    }
   } else {
     j.stato = (j.tentativi || 0) >= 5 ? 'errore' : 'coda';
     j.errore = String(errore || 'errore stampa').slice(0, 300);
