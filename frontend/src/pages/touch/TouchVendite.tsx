@@ -45,6 +45,10 @@ export default function TouchVendite() {
   const [libDesc, setLibDesc] = useState(''); const [libSc, setLibSc] = useState(0); const [libMode, setLibMode] = useState<'prezzo' | 'sconto'>('prezzo');
   const [storico, setStorico] = useState<any[] | null>(null);
   const [resV, setResV] = useState<any | null>(null);
+  const [resoScan, setResoScan] = useState('');       // scansione articolo reso → evidenzia la riga venduta
+  const [resoHl, setResoHl] = useState(-1);
+  const [resoScanMsg, setResoScanMsg] = useState('');
+  useEffect(() => { setResoScan(''); setResoHl(-1); setResoScanMsg(''); }, [resV?._id]);
   // 🔒 stealth "da battere" — IDENTICO alla pagina Vendite del gestionale:
   // lucchetto chiuso = nello storico si vedono solo scontrini emessi/a mano;
   // click 🔒 silenzioso → PIN invisibile + Invio → 30 min di vista completa.
@@ -277,20 +281,54 @@ export default function TouchVendite() {
     } catch (e: any) { alert(e?.response?.data?.message || 'Errore annullamento reso'); }
   };
 
+  // Nella lista degli articoli venduti la pistola trova la riga da rendere:
+  // barcode di boutique oppure pezzo di nome — la riga si evidenzia a vista.
+  const resoScanGo = async () => {
+    const code = resoScan.trim().replace(/['’‘`]/g, '-');
+    if (!code || !resV) return;
+    setResoScanMsg('');
+    let idx = -1;
+    try {
+      const { data: p } = await api.get(`/products/barcode/${code}`);
+      idx = resV.righe.findIndex((r: any) => r.rifId === p._id && !r.stornata);
+      if (idx < 0) setResoScanMsg(`"${p.nome}" non è in questa vendita`);
+    } catch {
+      const qq = code.toLowerCase();
+      idx = resV.righe.findIndex((r: any) => !r.stornata && String(r.descrizione || '').toLowerCase().includes(qq));
+      if (idx < 0) setResoScanMsg(`Nessuna riga venduta corrisponde a "${code}"`);
+    }
+    if (idx >= 0) {
+      setResoHl(idx); setResoScan('');
+      setResoScanMsg(`→ ${resV.righe[idx].descrizione} — scegli rimborso, buono o cambio`);
+      requestAnimationFrame(() => document.getElementById(`reso-row-${idx}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }));
+      setTimeout(() => setResoHl(-1), 6000);
+    }
+  };
+
   // ⇄ Cambio articolo (stessa logica del gestionale): il reso diventa buono
   // interno, si spara l'articolo nuovo, il buono chiude la differenza.
   const [cambio, setCambio] = useState<any | null>(null);
+  const addCambioRiga = (p: any) => {
+    if (p.giacenza <= 0) { setCambio({ ...cambio, scanMsg: `⚠️ ${p.nome}: esaurito in boutique` }); return; }
+    const i = cambio.righe.findIndex((x: any) => x.rifId === p._id);
+    const righe = i >= 0
+      ? cambio.righe.map((x: any, j: number) => j === i ? { ...x, quantita: x.quantita + 1 } : x)
+      : [...cambio.righe, { tipo: 'prodotto', rifId: p._id, descrizione: p.nome, reparto: 'abbigliamento', quantita: 1, prezzoCent: p.prezzoCent, prezzoListino: p.prezzoCent, scontoPerc: 0, prezzoAcquistoCent: p.prezzoAcquistoCent || 0 }];
+    setCambio({ ...cambio, righe, scan: '', cercaRes: [], scanMsg: `${p.nome} — ${euro(p.prezzoCent)} · disp. ${p.giacenza}` });
+  };
   const cambioScan = async () => {
-    const code = (cambio?.scan || '').trim();
+    const code = (cambio?.scan || '').trim().replace(/['’‘`]/g, '-');
     if (!code) return;
     try {
       const { data: p } = await api.get(`/products/barcode/${code}`);
-      const i = cambio.righe.findIndex((x: any) => x.rifId === p._id);
-      const righe = i >= 0
-        ? cambio.righe.map((x: any, j: number) => j === i ? { ...x, quantita: x.quantita + 1 } : x)
-        : [...cambio.righe, { tipo: 'prodotto', rifId: p._id, descrizione: p.nome, reparto: 'abbigliamento', quantita: 1, prezzoCent: p.prezzoCent, prezzoListino: p.prezzoCent, scontoPerc: 0, prezzoAcquistoCent: p.prezzoAcquistoCent || 0 }];
-      setCambio({ ...cambio, righe, scan: '', scanMsg: `${p.nome} — ${euro(p.prezzoCent)} · disp. ${p.giacenza}` });
-    } catch { setCambio({ ...cambio, scanMsg: `Codice ${code} non trovato in boutique` }); }
+      addCambioRiga(p);
+    } catch {
+      // Non è un barcode: ricerca per nome tra gli articoli — tocca il risultato
+      const qq = code.toLowerCase();
+      const trov = prodotti.filter(p => p.nome.toLowerCase().includes(qq) || (p.codiceBarra || '').toLowerCase() === qq).slice(0, 8);
+      if (trov.length) setCambio({ ...cambio, cercaRes: trov, scanMsg: `${trov.length} articol${trov.length === 1 ? 'o' : 'i'} trovati — tocca quello giusto` });
+      else setCambio({ ...cambio, cercaRes: [], scanMsg: `Codice ${code} non trovato in boutique` });
+    }
   };
   const cambioTot = cambio?.righe.reduce((s: number, r: any) => s + r.prezzoCent * r.quantita, 0) || 0;
   const cambioDiff = cambioTot - (cambio?.buono?.residuoCent || 0);
@@ -605,13 +643,22 @@ export default function TouchVendite() {
                   </div>
                   {resV?._id === v._id && !cambio && (
                     <div className="tresbox">
+                      <div className="trow" style={{ marginBottom: 8 }}>
+                        <input className="tinput" style={{ flex: 1 }} autoFocus inputMode="text"
+                          placeholder="🔫 Spara l'articolo reso o scrivi il nome + Invio"
+                          value={resoScan} onChange={e => setResoScan(e.target.value)}
+                          onKeyDown={e => { if (e.key === 'Enter') resoScanGo(); }} />
+                        <button className="tbtn" onClick={resoScanGo} disabled={!resoScan.trim()}>Trova</button>
+                      </div>
+                      {resoScanMsg && <div className="muted small" style={{ marginBottom: 6 }}>{resoScanMsg}</div>}
                       {v.righe.map((r: any, i: number) => r.stornata ? (
                         <div key={i} className="tresrow" style={{ opacity: 0.65 }}>
                           <span>✗ {r.quantita}× {r.descrizione} — già resa</span>
                           <button className="tbtn" title="Annulla questo reso: la vendita torna com'era e il rimborso/buono viene eliminato" onClick={() => annullaReso(v, i)}>↩ annulla reso</button>
                         </div>
                       ) : v.stornata ? null : (
-                        <div key={i} className="tresrow">
+                        <div key={i} id={`reso-row-${i}`} className="tresrow"
+                          style={resoHl === i ? { background: '#f7e8a8', outline: '2px solid #c9a227', borderRadius: 8 } : undefined}>
                           <span>{r.quantita}× {r.descrizione} — {euro(r.prezzoCent * r.quantita)}</span>
                           <button className="tbtn warn" title="Il cliente riceve i soldi indietro dalla cassa" onClick={() => resoRiga(v, i, 'cassa')}>↩ rimborso cassa</button>
                           <button className="tbtn" title="Emette un buono LUX spendibile in negozio" onClick={() => resoRiga(v, i, 'buono')}>🎟 buono cambio</button>
@@ -626,12 +673,23 @@ export default function TouchVendite() {
                         Reso registrato — buono <b>{cambio.buono?.codice}</b> da <b>{euro(cambio.buono?.residuoCent || 0)}</b>. Ora spara l'articolo nuovo:
                       </div>
                       <div className="trow" style={{ marginBottom: 8 }}>
-                        <input className="tinput" style={{ flex: 1 }} autoFocus inputMode="text" placeholder="Spara il barcode dell'articolo nuovo + Invio"
+                        <input className="tinput" style={{ flex: 1 }} autoFocus inputMode="text" placeholder="Spara il barcode o scrivi il nome + Invio"
                           value={cambio.scan} onChange={e => setCambio({ ...cambio, scan: e.target.value })}
                           onKeyDown={e => { if (e.key === 'Enter') cambioScan(); }} />
                         <button className="tbtn" onClick={cambioScan}>Cerca</button>
                       </div>
                       {cambio.scanMsg && <div className="muted small" style={{ marginBottom: 6 }}>{cambio.scanMsg}</div>}
+                      {cambio.cercaRes?.length > 0 && (
+                        <div className="ttiles" style={{ marginBottom: 8 }}>
+                          {cambio.cercaRes.map((p: any) => (
+                            <button key={p._id} className={`ttile ${p.giacenza <= 0 ? 'off' : ''}`} onClick={() => addCambioRiga(p)}>
+                              <span className="ttile-nome">{p.nome}</span>
+                              <span className="ttile-prezzo">{euro(p.prezzoCent)}</span>
+                              <small className="muted">{p.giacenza > 0 ? `stock ${p.giacenza}` : 'esaurito'}</small>
+                            </button>
+                          ))}
+                        </div>
+                      )}
                       {cambio.righe.map((r: any, ri: number) => (
                         <div key={ri} className="tresrow">
                           <span>{r.quantita}× {r.descrizione} — {euro(r.prezzoCent * r.quantita)}</span>
