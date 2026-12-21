@@ -64,6 +64,13 @@ export default function TouchCassa() {
     try { await api.delete(`/cash/movimenti/${id}`); carica(); }
     catch (e: any) { alert(e?.response?.data?.message || 'Errore'); }
   };
+  const riapriGiornata = async () => {
+    if (!window.confirm('Riaprire la giornata di oggi? Solo il master può farlo.')) return;
+    setMsg('');
+    try { await api.post(`/cash/chiusura/${oggi()}/riapri`); carica(); }
+    catch (e: any) { setMsg(e?.response?.data?.message || 'Errore riapertura — serve il master'); }
+  };
+
   const chiudiGiornata = async () => {
     if (!confirm('Chiudere la giornata di cassa con gli importi verificati?')) return;
     setBusy(true);
@@ -157,6 +164,7 @@ export default function TouchCassa() {
           ) : giornata?.chiusura ? (
             <div className="tmodal-flat">
               <p className="muted">Giornata già chiusa{giornata.chiusura.chiusaDa ? ` da ${giornata.chiusura.chiusaDa}` : ''}.</p>
+              {can('admin') && <button className="tbtn" onClick={riapriGiornata}>🔓 Riapri giornata (solo master)</button>}
               {giornata.chiusura.perMetodo.map((p: any) => (
                 <div key={p.metodo} className="tlist-row">
                   <b style={{ textTransform: 'capitalize' }}>{p.metodo}</b>

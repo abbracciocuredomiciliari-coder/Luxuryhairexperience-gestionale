@@ -333,6 +333,14 @@ export default function Vendite() {
     } catch (e: any) { setErr(e?.response?.data?.message || 'Errore storno'); }
   };
 
+  // Corregge il metodo di incasso (contanti ↔ pos) prima della chiusura cassa.
+  const cambiaMetodo = async (v: any) => {
+    const altro = v.metodo === 'contanti' ? 'pos' : 'contanti';
+    if (!window.confirm(`Vendita n. ${v.numero}: cambiare il metodo da ${v.metodo} a ${altro}?\nIl movimento di cassa viene corretto di conseguenza. Si può fare solo prima della chiusura del giorno.`)) return;
+    try { await api.patch(`/sales/${v._id}/metodo`, { metodo: altro }); carica(); }
+    catch (e: any) { setErr(e?.response?.data?.message || 'Errore cambio metodo'); }
+  };
+
   // Reso/cambio di una sola riga: rientra in giacenza e poi si sceglie
   // tra rimborso in cassa, buono spendibile in negozio o cambio articolo.
   // Il cambio usa il credito-buono interno per chiudere la differenza.
@@ -955,6 +963,9 @@ export default function Vendite() {
               <td className="r">{euro(v.totaleCent)}</td>
               {elev && <td className="r">{v.utileCent ? euro(v.utileCent) : '—'}</td>}
               <td className="nowrap">{!v.stornata && <>
+                {(v.metodo === 'contanti' || v.metodo === 'pos') &&
+                  <button className="pbtn grey" onClick={() => cambiaMetodo(v)}
+                    title="Correggi il metodo di incasso (contanti ↔ pos) — solo prima della chiusura cassa">⇄ metodo</button>}
                 <button className="pbtn gold" onClick={() => setCortV(v)} title="Anteprima e stampa dello scontrino di cortesia NON fiscale (codice LHX per il cambio)">🎁 cortesia</button>
                 <button className="pbtn blue" onClick={() => chiedi(() => setResoV(v))}>{elev ? '⇄ reso/cambio' : '🔒 reso/cambio'}</button>
                 <button className="pbtn red" onClick={() => chiedi(() => storna(v))}>{elev ? '✕ storno' : '🔒 storno'}</button>

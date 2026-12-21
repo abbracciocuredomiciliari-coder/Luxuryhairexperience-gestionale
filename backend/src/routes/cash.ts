@@ -112,6 +112,14 @@ router.post('/chiusura', requirePower('cassa_chiusura'), async (req, res) => {
   res.status(201).json(c);
 });
 
+// POST /api/cash/chiusura/:giorno/riapri — annulla la chiusura di un giorno.
+// SOLO master: serve per correggere metodi/movimenti e poi richiudere.
+router.post('/chiusura/:giorno/riapri', requirePower('admin'), async (req, res) => {
+  const c = await CashClosure.findOneAndDelete({ giorno: req.params.giorno });
+  if (!c) return res.status(404).json({ message: 'Nessuna chiusura per questo giorno' });
+  res.json({ message: `Giornata ${req.params.giorno} riaperta`, riapertaDa: opAttivo(req)?.nome || 'gestionale' });
+});
+
 // GET /api/cash/chiusure — storico chiusure
 router.get('/chiusure', requirePower('cassa_chiusura'), async (_req, res) => {
   res.json(await CashClosure.find().sort({ giorno: -1 }).limit(120));

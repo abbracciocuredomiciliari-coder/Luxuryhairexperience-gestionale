@@ -99,6 +99,13 @@ export default function Cassa() {
 
   // Rapporti fiscali sulla RT: X = lettura (non chiude), Z = chiusura fiscale
   // giornaliera — l'equivalente del codice battuto la sera sul tastierino.
+  const riapriGiornata = async () => {
+    if (!window.confirm(`Riaprire la giornata ${giorno}?\nSolo il master può farlo: poi potrai correggere metodi e movimenti e chiudere di nuovo.`)) return;
+    setMsg('');
+    try { await api.post(`/cash/chiusura/${giorno}/riapri`); carica(); }
+    catch (e: any) { setMsg(e?.response?.data?.message || 'Errore riapertura — serve il master'); }
+  };
+
   const mandaRT = async (tipo: 'lettura' | 'chiusura') => {
     if (tipo === 'chiusura' && !window.confirm(
       'CHIUSURA FISCALE (rapporto Z): chiude il giorno fiscale sulla RT — la stessa cosa che fai la sera dal tastierino. Si esegue una volta sola. Procedo?'
@@ -227,7 +234,8 @@ export default function Cassa() {
             <p className="muted">Contenuto riservato — importi e metodi della chiusura si vedono solo con la cassa completa (🔒 in alto → passkey invisibile + Invio).</p>
           ) : giornata?.chiusura ? (
             <>
-              <p className="muted">Giornata già chiusa{giornata.chiusura.chiusaDa ? ` da ${giornata.chiusura.chiusaDa}` : ''}.</p>
+              <p className="muted">Giornata già chiusa{giornata.chiusura.chiusaDa ? ` da ${giornata.chiusura.chiusaDa}` : ''}.
+                {' '}<button className="btn alt sm" onClick={riapriGiornata} title="Solo master: annulla la chiusura per correggere e richiudere">🔓 Riapri giornata</button></p>
               <table className="tbl">
                 <thead><tr><th>Metodo</th><th className="r">Atteso</th><th className="r">Verificato</th><th className="r">Differenza</th></tr></thead>
                 <tbody>{giornata.chiusura.perMetodo.map((p: any) => (

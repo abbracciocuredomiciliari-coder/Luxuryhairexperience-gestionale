@@ -4,6 +4,7 @@ import Sale from '../models/Sale';
 import Product from '../models/Product';
 import Order from '../models/Order';
 import CashMovement from '../models/CashMovement';
+import CashClosure from '../models/CashClosure';
 import Buono from '../models/Buono';
 import Appointment from '../models/Appointment';
 import Client from '../models/Client';
@@ -411,6 +412,28 @@ router.post('/:id/storno-riga', requirePower('reso_cambio'), async (req, res) =>
   } catch (e: any) {
     res.status(e.status || 500).json({ message: e.message });
   }
+});
+
+// PATCH /api/sales/:id/metodo — corregge il metodo di incasso (es. contanti→pos).
+// Permesso "movimenti cassa"; vietato se la giornata della vendita è già chiusa.
+router.patch('/:id/metodo', requirePower('cassa_mov'), async (req, res) => {
+  const { metodo } = req.body || {};
+  if (!['contanti', 'pos', 'mypos', 'bonifico'].includes(metodo)) return res.status(400).json({ message: 'Metodo non valido' });
+  const sale = await Sale.findById(req.params.id);
+  if (!sale) return res.status(404).json({ message: 'Vendita non trovata' });
+  if (sale.stornata) return res.status(400).json({ message: 'Vendita stornata: metodo non modificabile' });
+  if (sale.metodo === metodo) return res.status(400).json({ message: 'Metodo già impostato' });
+  const giorno = new Date(sale.createdAt).toISOString().slice(0, 10);
+  if (await CashClosure.findOne({ giorno })) {
+    return res.status(409).json({ message: `La giornata del ${giorno} è già chiusa — riaprila (solo master) o correggi a mano` });
+  }
+  sale.metodo = metodo;
+  await sale.save();
+  // Il movimento automatico di incasso segue il metodo corretto
+  await CashMovement.updateMany(
+    { 'collegamento.rifId': sale._id, 'collegamento.tipo': { $in: ['sale', 'storno'] } },
+    { $set: { metodo } });
+  res.json(sale);
 });
 
 // PATCH /api/sales/:id/fiscale — associa riferimento documento RT emesso esternamente
