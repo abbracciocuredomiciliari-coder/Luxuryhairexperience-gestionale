@@ -16,8 +16,7 @@ export default function TouchVendite() {
   const [operatori, setOperatori] = useState<any[]>([]);
   const [posTab, setPosTab] = useState<'parrucchiere' | 'boutique'>('parrucchiere');
   const [posGruppo, setPosGruppo] = useState('donna');
-  const [boutQ, setBoutQ] = useState('');
-  const [boutRes, setBoutRes] = useState<any[]>([]);
+   const [boutRes, setBoutRes] = useState<any[]>([]);
   const [boutMsg, setBoutMsg] = useState('');
   const [scan, setScan] = useState('');
   const [scanMsg, setScanMsg] = useState('');
@@ -94,25 +93,8 @@ export default function TouchVendite() {
   const gruppiAttivi = [...GRUPPI, { key: 'altri', label: '➕ Altri servizi', re: /$/ }].filter(g => servizi.some(s => gruppoDi(s) === g.key));
   const q = scan.trim().toLowerCase();
   const serviziVis = servizi.filter(s => gruppoDi(s) === posGruppo && (!q || s.nome.toLowerCase().includes(q)));
-  // Boutique: niente griglia — pistola/cerca per codice o nome → articolo → carrello
-  const cercaBout = async () => {
-    const code = boutQ.trim().replace(/['’‘`]/g, '-');
-    if (!code) return;
-    setBoutMsg(''); setBoutRes([]);
-    // Pistola: barcode esatto → dritto in carrello
-    try {
-      const { data: p } = await api.get(`/products/barcode/${code}`);
-      toccaProdotto(p); setBoutMsg(`✓ ${p.nome} — ${euro(p.prezzoCent)} aggiunto al carrello`);
-      setBoutQ(''); return;
-    } catch { /* non è un barcode esatto */ }
-    const qq = boutQ.trim().toLowerCase();
-    const trov = prodotti.filter(p =>
-      p.nome.toLowerCase().includes(qq) || (p.codiceBarra || '').toLowerCase().includes(qq) || (p.codice || '').toLowerCase().includes(qq)
-    ).slice(0, 12);
-    if (trov.length === 1) { toccaProdotto(trov[0]); setBoutMsg(`✓ ${trov[0].nome} — ${euro(trov[0].prezzoCent)} aggiunto al carrello`); setBoutQ(''); return; }
-    if (!trov.length) { setBoutMsg(`Nessun articolo trovato per "${boutQ.trim()}"`); return; }
-    setBoutRes(trov); setBoutMsg(`${trov.length} articoli trovati — tocca quello giusto`);
-  };
+  // Boutique: la barra in alto è l'unico punto di scansione — barcode →
+  // carrello; nome/codice non-barcode → mini-lista qui sotto (boutRes).
 
   // ── Carrello ──
   const aggiungi = (riga: any) => {
@@ -171,7 +153,14 @@ export default function TouchVendite() {
         setResV(v); setScan(''); caricaStorico(); return;
       } catch { setScanMsg(`Codice cortesia ${code} non trovato`); return; }
     }
-    setScanMsg(`Codice ${code} non trovato in boutique`);
+    // Non è un barcode/buono/cortesia → cerca l'articolo per nome o codice
+    const qq = code.toLowerCase();
+    const trov = prodotti.filter(p =>
+      p.nome.toLowerCase().includes(qq) || (p.codiceBarra || '').toLowerCase().includes(qq) || (p.codice || '').toLowerCase().includes(qq)
+    ).slice(0, 12);
+    if (trov.length === 1) { toccaProdotto(trov[0]); setScanMsg(`✓ ${trov[0].nome} — ${euro(trov[0].prezzoCent)} aggiunto al carrello`); setScan(''); return; }
+    if (!trov.length) { setScanMsg(`Nessun articolo per "${code}"`); return; }
+    setBoutRes(trov); setBoutMsg(`${trov.length} articoli trovati — tocca quello giusto`); setPosTab('boutique'); setScan('');
   };
 
   // ── Buono in pagamento ──
@@ -324,21 +313,14 @@ export default function TouchVendite() {
           <div className="tbout">
             <div className="tbout-hero">
               <div style={{ fontSize: 44, lineHeight: 1 }}>🔫</div>
-              <h3 style={{ margin: '8px 0 2px' }}>Scansiona l'articolo con la pistola</h3>
-              <p className="muted" style={{ margin: 0 }}>oppure digita codice o nome e premi Cerca</p>
-            </div>
-            <div className="trow" style={{ gap: 10 }}>
-              <input className="tscan" autoFocus inputMode="text" autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false}
-                placeholder="Codice articolo o nome…" value={boutQ}
-                onChange={e => setBoutQ(e.target.value)}
-                onKeyDown={e => { if (e.key === 'Enter') cercaBout(); }} />
-              <button className="tbtn primary big" onClick={cercaBout}>Cerca</button>
+              <h3 style={{ margin: '8px 0 2px' }}>Scansiona o cerca dalla barra in alto</h3>
+              <p className="muted" style={{ margin: 0 }}>barcode → dritto nel carrello · nome o codice → esce qui sotto</p>
             </div>
             {boutMsg && <div className="tvend-scanmsg">{boutMsg}</div>}
             {!!boutRes.length && (
               <div className="ttiles" style={{ marginTop: 10 }}>
                 {boutRes.map(p => (
-                  <button key={p._id} className={`ttile ${p.giacenza <= 0 ? 'off' : ''}`} onClick={() => { toccaProdotto(p); setBoutMsg(`✓ ${p.nome} — ${euro(p.prezzoCent)} aggiunto al carrello`); setBoutRes([]); setBoutQ(''); }}>
+                  <button key={p._id} className={`ttile ${p.giacenza <= 0 ? 'off' : ''}`} onClick={() => { toccaProdotto(p); setBoutMsg(`✓ ${p.nome} — ${euro(p.prezzoCent)} aggiunto al carrello`); setBoutRes([]); }}>
                     <span className="ttile-nome">{p.nome}</span>
                     <span className="ttile-prezzo">{euro(p.prezzoCent)}</span>
                     <small className="muted">{p.giacenza > 0 ? `stock ${p.giacenza}` : 'esaurito'}</small>
