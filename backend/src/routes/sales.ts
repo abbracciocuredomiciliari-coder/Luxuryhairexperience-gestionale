@@ -437,6 +437,57 @@ router.post('/:id/storno-riga', requirePower('reso_cambio'), async (req, res) =>
   }
 });
 
+// POST /api/sales/:id/reso-annulla — annulla il reso di UNA riga resa per
+// errore: la riga torna venduta, l'articolo esce di nuovo dalla giacenza e
+// spariscono l'uscita di cassa o il buono emesso dal reso.
+router.post('/:id/reso-annulla', requirePower('reso_cambio'), async (req, res) => {
+  const { indice } = req.body || {};
+  try {
+    const sale = await Sale.findById(req.params.id);
+    if (!sale) return res.status(404).json({ message: 'Vendita non trovata' });
+    const i = Number(indice);
+    const riga = sale.righe[i] as any;
+    if (!(i >= 0) || !riga) return res.status(400).json({ message: 'Riga non valida' });
+    if (!riga.stornata) return res.status(400).json({ message: 'La riga non risulta resa (reso parziale: correggere a mano)' });
+
+    const importoCent = riga.prezzoCent * riga.quantita;
+    // Prima i controlli che possono bloccare, poi le modifiche
+    const mov = await CashMovement.findOne({
+      'collegamento.tipo': 'storno', 'collegamento.rifId': sale._id,
+      tipo: 'uscita', automatico: true, importoCent,
+    }).sort({ data: -1 });
+    if (mov) {
+      const giornoMov = new Date(mov.data).toISOString().slice(0, 10);
+      if (await CashClosure.findOne({ giorno: giornoMov })) {
+        return res.status(409).json({ message: `La giornata ${giornoMov} del rimborso è già chiusa — riaprila (solo master) prima di annullare il reso` });
+      }
+    }
+    const buono = await Buono.findOne({ 'origine.sale': sale._id, importoCent });
+    if (buono && buono.residuoCent < buono.importoCent) {
+      return res.status(409).json({ message: `Il buono ${buono.codice} è già stato usato in parte — annullalo a mano` });
+    }
+
+    // Il rientro a stock del reso va tolto
+    if (riga.tipo === 'prodotto' && riga.rifId) {
+      await Product.findByIdAndUpdate(riga.rifId, { $inc: { giacenza: -riga.quantita } });
+    }
+    riga.stornata = false;
+
+    const attive = sale.righe.filter((r: any) => !r.stornata);
+    sale.totaleCent = attive.reduce((s: number, r: any) => s + r.prezzoCent * r.quantita, 0);
+    sale.ivaCent = attive.reduce((s: number, r: any) => { const t = r.prezzoCent * r.quantita; return s + (t - Math.round(t / 1.22)); }, 0);
+    sale.utileCent = attive.reduce((s: number, r: any) => s + (r.tipo === 'prodotto' ? (r.prezzoCent - (r.prezzoAcquistoCent || 0)) * r.quantita : 0), 0);
+    if (sale.stornata) { sale.stornata = false; sale.stornataIl = undefined; sale.motivoStorno = ''; }
+    await sale.save();
+
+    if (mov) await CashMovement.findByIdAndDelete(mov._id);
+    if (buono) await Buono.findByIdAndDelete(buono._id);
+    res.json(sale);
+  } catch (e: any) {
+    res.status(e.status || 500).json({ message: e.message });
+  }
+});
+
 // PATCH /api/sales/:id/metodo — corregge il metodo di incasso (es. contanti→pos).
 // Permesso "movimenti cassa"; vietato se la giornata della vendita è già chiusa.
 router.patch('/:id/metodo', requirePower('cassa_mov'), async (req, res) => {

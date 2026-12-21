@@ -212,11 +212,13 @@ export default function TouchVendite() {
     catch (e: any) { alert(e?.response?.data?.message || 'Errore cortesia'); }
   };
   const stampaOra = async (v: any) => {
+    if (!window.confirm(`Sei sicuro? Mando in stampa lo scontrino fiscale della vendita n. ${v.numero} sulla RT.`)) return;
     try { await api.post('/printer/enqueue', { saleId: v._id }); alert('Scontrino fiscale in coda alla RT 🧾'); caricaStorico(); }
     catch (e: any) { alert(e?.response?.data?.message || 'Errore accodamento'); }
   };
   const storna = async (v: any) => {
-    const motivo = window.prompt(`Stornare la vendita n. ${v.numero} (${euro(v.totaleCent)})? Motivo:`, '') || '';
+    if (!window.confirm(`Sei sicuro? STORNO la vendita n. ${v.numero} (${euro(v.totaleCent)}): gli articoli rientrano e l'incasso si storna.`)) return;
+    const motivo = window.prompt(`Motivo dello storno (obbligatorio):`, '') || '';
     if (!motivo.trim()) return;
     try { await api.post(`/sales/${v._id}/storno`, { motivo }); caricaStorico(); }
     catch (e: any) { alert(e?.response?.data?.message || 'Errore storno'); }
@@ -229,6 +231,13 @@ export default function TouchVendite() {
     catch (e: any) { alert(e?.response?.data?.message || 'Errore VOID'); }
   };
   const resoRiga = async (v: any, i: number, modalita: 'cassa' | 'buono' | 'cambio') => {
+    const r = v.righe[i];
+    const msg = modalita === 'cassa'
+      ? `Sei sicuro? RIMBORSO CASSA: escono ${euro(r.prezzoCent * r.quantita)} dalla cassa per "${r.descrizione}".`
+      : modalita === 'buono'
+        ? `Sei sicuro? Emetti un BUONO da ${euro(r.prezzoCent * r.quantita)} per "${r.descrizione}" — niente uscita di cassa.`
+        : `Sei sicuro? Reso di "${r.descrizione}" su buono interno — poi sparerai il barcode dell'articolo nuovo.`;
+    if (!window.confirm(msg)) return;
     try {
       const { data } = await api.post(`/sales/${v._id}/storno-riga`, { indice: i, quantita: 1, motivo: 'reso da cassa touch', modalita: modalita === 'cambio' ? 'buono' : modalita });
       if (modalita === 'cambio') {
@@ -241,6 +250,16 @@ export default function TouchVendite() {
       }
       caricaStorico();
     } catch (e: any) { alert(e?.response?.data?.message || 'Errore reso'); }
+  };
+  // Annulla un reso fatto per errore: la riga torna venduta, sparisce
+  // l'uscita di cassa (o il buono) e l'articolo esce di nuovo dallo stock.
+  const annullaReso = async (v: any, i: number) => {
+    const r = v.righe[i];
+    if (!window.confirm(`Annullare il reso di "${r.descrizione}"? La vendita torna com'era e il rimborso/buono emesso viene eliminato.`)) return;
+    try {
+      await api.post(`/sales/${v._id}/reso-annulla`, { indice: i });
+      setResV(null); caricaStorico();
+    } catch (e: any) { alert(e?.response?.data?.message || 'Errore annullamento reso'); }
   };
 
   // ⇄ Cambio articolo (stessa logica del gestionale): il reso diventa buono
@@ -262,6 +281,8 @@ export default function TouchVendite() {
   const cambioDiff = cambioTot - (cambio?.buono?.residuoCent || 0);
   const confermaCambio = async () => {
     if (!cambio?.righe.length) return;
+    const cosa = cambio.righe.map((r: any) => `${r.quantita}× ${r.descrizione}`).join(', ');
+    if (!window.confirm(`Sei sicuro? Cambio: ${cosa} — ${cambioDiff > 0 ? `incasso ${euro(cambioDiff)} (${cambio.metodo})` : 'coperto dal buono'}.`)) return;
     try {
       const { data: v } = await api.post('/sales', {
         righe: cambio.righe, metodo: cambio.metodo,
@@ -562,14 +583,19 @@ export default function TouchVendite() {
                       <button className="tbtn" title="Manda lo scontrino fiscale alla stampante RT" onClick={() => stampaOra(v)}>🖨<span className="tbtn-cap">stampa RT</span></button>)}
                     {can('vendita') && (
                       <button className="tbtn" title="Scontrino di cortesia — NON fiscale, serve al cliente per il cambio merce" onClick={() => cortesia(v)}>🎁<span className="tbtn-cap">cortesia</span></button>)}
-                    {can('reso_cambio') && !v.stornata && (
+                    {can('reso_cambio') && (!v.stornata || v.righe?.some((r: any) => r.stornata)) && (
                       <button className="tbtn" title="Reso o cambio articolo — il cliente riporta la merce e sceglie rimborso o buono" onClick={() => setResV(resV?._id === v._id ? null : v)}>⇄<span className="tbtn-cap">reso/cambio</span></button>)}
                     {can('storno') && !v.stornata && <button className="tbtn warn" title="Storno interno — annulla tutta la vendita e l'incasso" onClick={() => storna(v)}>Storno</button>}
                     {can('void') && v.rifFiscale?.stato === 'emesso' && <button className="tbtn danger" title="VOID fiscale — la RT stampa l'annullamento dello scontrino (solo se il giorno non è chiuso)" onClick={() => voidFiscale(v)}>⛔ VOID</button>}
                   </div>
                   {resV?._id === v._id && !cambio && (
                     <div className="tresbox">
-                      {v.righe.map((r: any, i: number) => r.stornata ? null : (
+                      {v.righe.map((r: any, i: number) => r.stornata ? (
+                        <div key={i} className="tresrow" style={{ opacity: 0.65 }}>
+                          <span>✗ {r.quantita}× {r.descrizione} — già resa</span>
+                          <button className="tbtn" title="Annulla questo reso: la vendita torna com'era e il rimborso/buono viene eliminato" onClick={() => annullaReso(v, i)}>↩ annulla reso</button>
+                        </div>
+                      ) : v.stornata ? null : (
                         <div key={i} className="tresrow">
                           <span>{r.quantita}× {r.descrizione} — {euro(r.prezzoCent * r.quantita)}</span>
                           <button className="tbtn warn" title="Il cliente riceve i soldi indietro dalla cassa" onClick={() => resoRiga(v, i, 'cassa')}>↩ rimborso cassa</button>
