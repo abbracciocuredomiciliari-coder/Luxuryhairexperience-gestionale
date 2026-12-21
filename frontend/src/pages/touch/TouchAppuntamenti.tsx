@@ -77,6 +77,20 @@ export default function TouchAppuntamenti() {
   const clientiFiltrati = clienti.filter(c => !cercaCli || `${c.firstName} ${c.lastName} ${c.phone || ''}`.toLowerCase().includes(cercaCli.toLowerCase()));
   const delGiorno = (g: Date | string) => appuntamenti.filter(a => dstr(new Date(a.data)) === (typeof g === 'string' ? g : dstr(g)));
   const opsVista = operatori.filter(opPren);
+
+  // Card/pacchetti attive della cliente dell'appuntamento aperto
+  const [selCards, setSelCards] = useState<any[]>([]);
+  useEffect(() => {
+    setSelCards([]);
+    const cid = sel?.client?._id || sel?.client;
+    if (sel && cid) api.get(`/cards?client=${cid}&attive=1`).then(r => setSelCards(r.data || [])).catch(() => {});
+  }, [sel?._id]);
+  const scalaCard = async (cd: any) => {
+    try {
+      const { data } = await api.patch(`/cards/${cd._id}/scala`, { delta: 1 });
+      setSelCards(cs => cs.map(x => x._id === cd._id ? data : x).filter(x => x.attiva));
+    } catch (e: any) { setErr(e?.response?.data?.message || 'Errore scalatura card'); }
+  };
   const sovra = (a: any) => a.operator && appuntamenti.some(b =>
     b._id !== a._id && !['annullato', 'no_show'].includes(b.stato) &&
     String(b.operator?._id || b.operator) === String(a.operator?._id || a.operator) &&
@@ -284,6 +298,17 @@ export default function TouchAppuntamenti() {
               {sovra(sel) && <span className="tag-wait">↔ sovrapposto (posa)</span>}
             </div>
             {sel.note && <p className="muted small">📝 {sel.note}</p>}
+
+            {selCards.length > 0 && (
+              <div className="row wrap" style={{ gap: 8, margin: '8px 0' }}>
+                {selCards.map(cd => (
+                  <span key={cd._id} className="tag-wait" style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                    🎫 {cd.nome} — {cd.usate}/{cd.totale} usate
+                    <button className="tbtn sm" onClick={() => scalaCard(cd)}>Scala 1 utilizzo</button>
+                  </span>
+                ))}
+              </div>
+            )}
 
             {move ? (
               <>

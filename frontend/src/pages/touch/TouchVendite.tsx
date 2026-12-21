@@ -119,7 +119,7 @@ export default function TouchVendite() {
     else setRighe([...righe, riga]);
   };
   const toccaServizio = (s: any) => {
-    if (s.prezzoDa || !(s.prezzo > 0)) { setPrezzoDa(s); setLibPrezzo(''); return; }
+    if (!(s.prezzo > 0)) { setPrezzoDa(s); setLibPrezzo(''); return; }
     aggiungi({ tipo: 'servizio', rifId: s._id, descrizione: s.nome, reparto: s.reparto || 'parrucchiere', quantita: 1, prezzoCent: Math.round(s.prezzo * 100), prezzoListino: Math.round(s.prezzo * 100), scontoPerc: 0 });
   };
   const toccaProdotto = (p: any) => {
@@ -202,7 +202,8 @@ export default function TouchVendite() {
         try { await api.post('/printer/enqueue', { saleId: v._id }); rtMsg = 'scontrino in coda alla RT 🧾 (autorizzala dal ponte)'; }
         catch { rtMsg = '⚠️ vendita registrata ma scontrino NON accodato — controlla il ponte'; }
       } else rtMsg = 'registrata senza RT (permesso emissione mancante) — da battere';
-      setEsito({ v, rtMsg, resto: metodo === 'contanti' ? Math.max(0, cent(ricevuto) - daIncassare) : 0 });
+      const cardNonAss = righeFin.some(r => /card|pacchett/i.test(r.descrizione || '')) && !clientId;
+      setEsito({ v, rtMsg, cardNonAss, cards: v.cardsEmesse || [], resto: metodo === 'contanti' ? Math.max(0, cent(ricevuto) - daIncassare) : 0 });
       setRighe([]); setNota(''); setClienteNome(''); setClientId(''); setBuonoCod(''); setBuonoInfo(null);
       setRicevuto(''); setPay(''); setScPerc('');
       sessionStorage.removeItem('lux_touch_draft');
@@ -466,6 +467,10 @@ export default function TouchVendite() {
           <div className="tmodal" onClick={e => e.stopPropagation()}>
             <h2 style={{ color: 'var(--forest)' }}>✓ Vendita n. {esito.v.numero}</h2>
             <p><b>{euro(esito.v.totaleCent)}</b> · {esito.rtMsg}</p>
+            {(esito.cards || []).map((cd: any) => (
+              <p key={cd._id} className="tag" style={{ background: '#eef2ea' }}>🎫 {cd.nome} attivata — {cd.totale} utilizzi sulla cliente</p>
+            ))}
+            {esito.cardNonAss && <p className="muted" style={{ color: '#a33' }}>⚠️ Card venduta senza cliente registrata — non è stata attivata (assegnala da Cartella cliente)</p>}
             {esito.resto > 0 && <div className="tpay-resto big">RESTO: <b>{euro(esito.resto)}</b></div>}
             <div className="tactions">
               {can('vendita') && <button className="tbtn" onClick={() => cortesia(esito.v)}>🎁 Scontrino cortesia</button>}

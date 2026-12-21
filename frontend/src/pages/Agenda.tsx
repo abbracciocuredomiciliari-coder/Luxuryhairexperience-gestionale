@@ -73,6 +73,20 @@ export default function Agenda() {
       .then(r => setSlots(r.data.slots || [])).catch(() => {});
   }, [nuovo.serviceId, nuovo.data, nuovo.operatorId]);
 
+  // Card/pacchetti attive della cliente dell'appuntamento aperto
+  const [selCards, setSelCards] = useState<any[]>([]);
+  useEffect(() => {
+    setSelCards([]);
+    const cid = sel?.client?._id || sel?.client;
+    if (sel && cid) api.get(`/cards?client=${cid}&attive=1`).then(r => setSelCards(r.data || [])).catch(() => {});
+  }, [sel?._id]);
+  const scalaCard = async (cd: any) => {
+    try {
+      const { data } = await api.patch(`/cards/${cd._id}/scala`, { delta: 1 });
+      setSelCards(cs => cs.map(x => x._id === cd._id ? data : x).filter(x => x.attiva));
+    } catch (e: any) { setErr(e?.response?.data?.message || 'Errore scalatura card'); }
+  };
+
   const servizioScelto = servizi.find(s => s._id === nuovo.serviceId);
   const opsReparto = operatori.filter(o => o.attivo && !(o.permessi || []).includes('master') && (!servizioScelto || o.reparti?.includes(servizioScelto.reparto)));
   const clientiFiltrati = clienti.filter(c => !cercaCli || `${c.firstName} ${c.lastName} ${c.email}`.toLowerCase().includes(cercaCli.toLowerCase()));
@@ -372,6 +386,16 @@ export default function Agenda() {
             )}
             {sel.note && <><br />Note: {sel.note}</>}
           </p>
+          {selCards.length > 0 && (
+            <div className="row wrap mb" style={{ gap: 6 }}>
+              {selCards.map(cd => (
+                <span key={cd._id} className="tag" style={{ background: '#fdf3d8', gap: 6 }}>
+                  🎫 {cd.nome} — {cd.usate}/{cd.totale} usate
+                  <button className="btn sm" onClick={() => scalaCard(cd)}>Scala 1</button>
+                </span>
+              ))}
+            </div>
+          )}
           {sel.client && sel.client.origine !== 'operatore' && !sel.client.acquisitaDa && sel.operator && (
             <div className="row mb">
               <button className="btn alt sm" onClick={() => acquisisci(sel)}>

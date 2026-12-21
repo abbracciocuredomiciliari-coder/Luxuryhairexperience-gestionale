@@ -9,6 +9,8 @@ import Buono from '../models/Buono';
 import Appointment from '../models/Appointment';
 import Client from '../models/Client';
 import Operator from '../models/Operator';
+import Service from '../models/Service';
+import ClientCard from '../models/ClientCard';
 import { requireAuth, requirePower, opAttivo } from '../middleware/auth';
 
 const nuovoCodiceBuono = () => `LUX-BUONO-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
@@ -311,7 +313,26 @@ router.post('/', requirePower('vendita'), async (req, res) => {
       if (buono.residuoCent <= 0) { buono.residuoCent = 0; buono.attivo = false; buono.esauritoIl = new Date(); }
       await buono.save();
     }
-    res.status(201).json({ ...sale.toObject(), buonoResiduoCent: buono ? buono.residuoCent : null });
+
+    // Card/pacchetti: servizio "CARD…"/"pacchetto" su cliente registrata → card attiva.
+    // Gli utilizzi compresi si ricavano dal nome/note ("CARD 8 PIEGHE MESE" → 8).
+    const cardsEmesse: any[] = [];
+    if (sale.client) {
+      for (const r of sale.righe) {
+        if (r.tipo !== 'servizio' || !r.rifId) continue;
+        const s = await Service.findById(r.rifId).lean();
+        if (!s || !/card|pacchett/i.test(s.nome)) continue;
+        const m = `${s.nome} ${s.descrizione || ''}`.match(/(\d+)\s*(pieghe|trattamenti|sedute|ingressi|utilizzi|volte)/i);
+        for (let n = 0; n < (r.quantita || 1); n++) {
+          cardsEmesse.push(await ClientCard.create({
+            client: sale.client, sale: sale._id, service: s._id,
+            nome: s.nome, trattamento: s.descrizione || s.nome,
+            totale: m ? Number(m[1]) : 1,
+          }));
+        }
+      }
+    }
+    res.status(201).json({ ...sale.toObject(), buonoResiduoCent: buono ? buono.residuoCent : null, cardsEmesse });
   } catch (e: any) {
     res.status(e.status || 500).json({ message: e.message });
   }
@@ -338,6 +359,8 @@ router.post('/:id/storno', requirePower('storno'), async (req, res) => {
         await Product.findByIdAndUpdate(r.rifId, { $inc: { giacenza: r.quantita } });
       }
     }
+    // Card emesse da questa vendita → disattivate
+    await ClientCard.updateMany({ sale: sale._id }, { $set: { attiva: false } });
     // Compensazione cassa (indice univoco su collegamento → mai doppia)
     const esiste = await CashMovement.findOne({ 'collegamento.tipo': 'storno', 'collegamento.rifId': sale._id });
     if (!esiste) {
