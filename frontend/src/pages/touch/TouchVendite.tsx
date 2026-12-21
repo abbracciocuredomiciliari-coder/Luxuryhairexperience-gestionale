@@ -48,7 +48,57 @@ export default function TouchVendite() {
   const [resoScan, setResoScan] = useState('');       // scansione articolo reso → evidenzia la riga venduta
   const [resoHl, setResoHl] = useState(-1);
   const [resoScanMsg, setResoScanMsg] = useState('');
-  useEffect(() => { setResoScan(''); setResoHl(-1); setResoScanMsg(''); }, [resV?._id]);
+  const resoHlPending = useRef(-1);                 // riga da evidenziare all'apertura del reso
+  useEffect(() => {
+    setResoScan(''); setResoScanMsg('');
+    setResoHl(resoHlPending.current); resoHlPending.current = -1;
+  }, [resV?._id]);
+  // Pistola nello storico: "trova articolo venduto" — spari il codice del capo
+  // reso (o buono LUX / cortesia LHX / numero vendita) e si apre il reso giusto
+  const [trovaQ, setTrovaQ] = useState('');
+  const [trovaMsg, setTrovaMsg] = useState('');
+  const [trovaRes, setTrovaRes] = useState<{ prodotto: any; vendite: any[] } | null>(null);
+  const apriResDaVendita = (v: any, prodotto?: any) => {
+    if (prodotto) {
+      const idx = (v.righe || []).findIndex((r: any) => r.rifId === prodotto._id && !r.stornata);
+      if (idx >= 0) {
+        resoHlPending.current = idx;
+        setTimeout(() => { document.getElementById(`reso-row-${idx}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }); setTimeout(() => setResoHl(-1), 6000); }, 300);
+      }
+    }
+    // La vendita trovata entra nello storico anche se è più vecchia delle ultime 25
+    setStorico(prev => prev?.some(x => x._id === v._id) ? prev : [v, ...(prev || [])]);
+    setCambio(null); setResV(v); setTrovaRes(null); setTrovaQ(''); setTrovaMsg('');
+  };
+  const trovaVendita = async () => {
+    const code = trovaQ.trim().replace(/['’‘`]/g, '-');
+    if (!code) return;
+    setTrovaMsg('');
+    if (/^lux-buono-/i.test(code)) {
+      try {
+        const { data } = await api.get(`/sales/buono/${encodeURIComponent(code)}`);
+        setTrovaMsg(`🎟 Buono ${data.codice} — residuo ${euro(data.residuoCent || 0)}${data.attivo ? '' : ' (esaurito)'}`); setTrovaQ('');
+      } catch { setTrovaMsg(`Buono ${code} non trovato`); }
+      return;
+    }
+    if (/^lhx-?\d+$/i.test(code)) {
+      try { return apriResDaVendita((await api.get(`/sales/cortesia/${encodeURIComponent(code)}`)).data); }
+      catch { return setTrovaMsg(`Codice cortesia ${code} non trovato`); }
+    }
+    try {
+      const { data } = await api.get(`/sales/cerca-articolo/${encodeURIComponent(code)}`);
+      if (!data.vendite.length) { setTrovaRes(null); setTrovaMsg(`"${data.prodotto?.nome}" non compare in nessuna vendita attiva`); return; }
+      if (data.vendite.length === 1) return apriResDaVendita(data.vendite[0], data.prodotto);
+      setTrovaRes(data); setTrovaMsg('');
+    } catch {
+      // Codice numerico che non è un articolo: forse è il numero della vendita
+      if (/^\d{1,6}$/.test(code)) {
+        try { return apriResDaVendita((await api.get(`/sales/cortesia/${code}`)).data); } catch { /* no */ }
+      }
+      setTrovaRes(null); setTrovaMsg(`Nessuna vendita trovata per "${code}"`);
+    }
+  };
+  const chiudiStorico = () => { setStorico(null); setResV(null); setCambio(null); setTrovaQ(''); setTrovaMsg(''); setTrovaRes(null); };
   // 🔒 stealth "da battere" — IDENTICO alla pagina Vendite del gestionale:
   // lucchetto chiuso = nello storico si vedono solo scontrini emessi/a mano;
   // click 🔒 silenzioso → PIN invisibile + Invio → 30 min di vista completa.
@@ -61,7 +111,7 @@ export default function TouchVendite() {
   const apriDab = () => { localStorage.setItem('lux_dab_ts', String(Date.now())); localStorage.removeItem('lux_dab_lock'); setDabTick(Date.now()); };
   const chiudiDab = () => { localStorage.removeItem('lux_dab_ts'); localStorage.setItem('lux_dab_lock', '1'); setDabTick(Date.now()); setResV(null); };
   const fiscOk = (v: any) => !!v.rifFiscale?.numero || v.rifFiscale?.stato === 'manuale';
-  const storicoVis = (storico || []).filter(v => dabOk || fiscOk(v) || v.stornata);
+  const storicoVis = (storico || []).filter(v => dabOk || fiscOk(v) || v.stornata || v._id === resV?._id);
 
   // ── Caricamento ──
   const caricaStorico = () => api.get('/sales', { params: { limit: 25 } }).then(r => setStorico(r.data || [])).catch(() => setStorico([]));
@@ -603,7 +653,7 @@ export default function TouchVendite() {
 
       {/* ── Storico vendite / reso / void ── */}
       {storico && (
-        <div className="pk-overlay" onClick={() => { setStorico(null); setResV(null); setCambio(null); }}>
+        <div className="pk-overlay" onClick={chiudiStorico}>
           <div className="tmodal wide" onClick={e => e.stopPropagation()}>
             <h3>🧾 Ultime vendite{' '}
               {dabOk
@@ -621,6 +671,27 @@ export default function TouchVendite() {
                   const pin = (e.target as HTMLInputElement).value; (e.target as HTMLInputElement).value = '';
                   if (await confermaPin(pin)) { setDabShowN(false); apriDab(); }
                 }} />
+            )}
+            {/* Pistola: articolo venduto / LHX / buono / n. vendita → apre il reso */}
+            <div className="trow" style={{ margin: '4px 0 8px' }}>
+              <input className="tinput" style={{ flex: 1 }} inputMode="text"
+                placeholder="🔫 Spara articolo venduto, LHX, buono o n. vendita + Invio"
+                value={trovaQ} onChange={e => setTrovaQ(e.target.value)}
+                onKeyDown={e => { if (e.key === 'Enter') trovaVendita(); }} />
+              <button className="tbtn" onClick={trovaVendita} disabled={!trovaQ.trim()}>Trova</button>
+            </div>
+            {trovaMsg && <div className="muted small" style={{ marginBottom: 6 }}>{trovaMsg}</div>}
+            {trovaRes && (
+              <div className="tresbox" style={{ marginBottom: 8 }}>
+                <b>«{trovaRes.prodotto?.nome}» è in {trovaRes.vendite.length} vendite — scegli quella del cliente:</b>
+                {trovaRes.vendite.map((v: any) => (
+                  <div key={v._id} className="tresrow">
+                    <span><b>#{v.numero}</b> <span className="muted small">{new Date(v.createdAt).toLocaleString('it-IT', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</span>
+                      <br />{(v.righe || []).map((r: any) => `${r.quantita}× ${r.descrizione}`).join(' · ')}</span>
+                    <button className="tbtn" onClick={() => apriResDaVendita(v, trovaRes.prodotto)}>⇄ apri reso</button>
+                  </div>
+                ))}
+              </div>
             )}
             <div className="tstorico">
               {storicoVis.map(v => (
@@ -724,7 +795,7 @@ export default function TouchVendite() {
               ))}
               {!storicoVis.length && <div className="muted" style={{ padding: 16 }}>Nessuna vendita recente.</div>}
             </div>
-            <button className="linkbtn" style={{ marginTop: 10 }} onClick={() => { setStorico(null); setResV(null); setCambio(null); }}>Chiudi</button>
+            <button className="linkbtn" style={{ marginTop: 10 }} onClick={chiudiStorico}>Chiudi</button>
           </div>
         </div>
       )}
