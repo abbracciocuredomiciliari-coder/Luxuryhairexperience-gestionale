@@ -464,7 +464,7 @@ export default function TouchVendite() {
           <span className="muted small">Sconto % su tutto</span>
           <input className="tnum" inputMode="numeric" value={scPerc} onChange={e => setScPerc(e.target.value.replace(/\D/g, '').slice(0, 2))} onBlur={applicaSconto} />
           <select className="tselect sm" value={vendOp} onChange={e => setVendOp(e.target.value)}>
-            {operatori.filter(o => !(o.permessi || []).includes('master')).map(o => <option key={o._id} value={o.nome}>{o.nome}</option>)}
+            {operatori.filter(o => (o.permessi || []).includes('vendita') || (o.permessi || []).includes('master')).map(o => <option key={o._id} value={o.nome}>{o.nome}</option>)}
           </select>
         </div>
         <input className="tinput" id="buono-input" placeholder="🎟 Codice buono LUX-BUONO-…" value={buonoCod}
