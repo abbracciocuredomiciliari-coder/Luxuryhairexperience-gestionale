@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import JsBarcode from 'jsbarcode';
 import api from '../../api';
 import { usePasskey } from '../../context/Passkey';
 import { useTouchOp } from './TouchShell';
@@ -206,10 +207,24 @@ export default function TouchVendite() {
   };
 
   // ── Azioni storico / documenti ──
-  const cortesia = async (v: any) => {
-    if (!confirm(`Stampare lo scontrino di CORTESIA (non fiscale) della vendita n. ${v.numero}?`)) return;
-    try { await api.post('/printer/cortesia', { saleId: v._id }); alert('Cortesia in coda alla RT 🎁'); }
-    catch (e: any) { alert(e?.response?.data?.message || 'Errore cortesia'); }
+  // Scontrino di cortesia: ANTEPRIMA identica alla carta prima di stampare
+  // (come sul gestionale) — il popup di conferma è il preview stesso.
+  const [cortV, setCortV] = useState<any | null>(null);
+  const cortBc = useRef<SVGSVGElement | null>(null);
+  useEffect(() => {
+    if (cortV && cortBc.current) {
+      try { JsBarcode(cortBc.current, `LHX-${cortV.numero}`, { format: 'CODE128', height: 44, width: 1.6, fontSize: 14, margin: 4 }); }
+      catch { /* barcode di sola anteprima */ }
+    }
+  }, [cortV]);
+  const cortesia = (v: any) => setCortV(v);
+  const confermaCortesia = async () => {
+    if (!cortV) return;
+    try {
+      await api.post('/printer/cortesia', { saleId: cortV._id });
+      alert(`Cortesia LHX-${cortV.numero} in coda alla RT 🎁`);
+      setCortV(null);
+    } catch (e: any) { alert(e?.response?.data?.message || 'Errore cortesia'); }
   };
   const stampaOra = async (v: any) => {
     if (!window.confirm(`Sei sicuro? Mando in stampa lo scontrino fiscale della vendita n. ${v.numero} sulla RT.`)) return;
@@ -652,6 +667,33 @@ export default function TouchVendite() {
               {!storicoVis.length && <div className="muted" style={{ padding: 16 }}>Nessuna vendita recente.</div>}
             </div>
             <button className="linkbtn" style={{ marginTop: 10 }} onClick={() => { setStorico(null); setResV(null); setCambio(null); }}>Chiudi</button>
+          </div>
+        </div>
+      )}
+
+      {/* ── Anteprima scontrino di cortesia (identico alla carta RT) ── */}
+      {cortV && (
+        <div className="pk-overlay" onClick={() => setCortV(null)}>
+          <div className="tmodal" onClick={e => e.stopPropagation()}>
+            <h3>🎁 Anteprima — cortesia LHX-{cortV.numero}</h3>
+            <p className="muted small">Documento <b>NON FISCALE</b>: la cliente lo porta per il cambio, si spara il codice col lettore.</p>
+            <div style={{ background: '#fff', border: '1px solid #ddd', boxShadow: '0 2px 10px rgba(0,0,0,.12)', padding: '16px 14px', fontFamily: "'Courier New', monospace", fontSize: 13, color: '#111', textAlign: 'center', maxWidth: 320, margin: '0 auto' }}>
+              <b>SCONTRINO DI CORTESIA</b><br />
+              documento NON fiscale<br />
+              LUXURY HAIR EXPERIENCE<br />
+              ------------------------------<br />
+              {(cortV.righe || []).map((r: any, i: number) => (
+                <div key={i} style={{ textAlign: 'left' }}>{r.quantita}x {String(r.descrizione || '').slice(0, 34)}</div>
+              ))}
+              ------------------------------<br />
+              Per resi e cambi porta questo<br />
+              scontrino - codice LHX-{cortV.numero}<br />
+              <svg ref={cortBc} style={{ maxWidth: '100%', marginTop: 6 }} />
+            </div>
+            <div className="tactions" style={{ marginTop: 12 }}>
+              <button className="tbtn primary big" style={{ flex: 1 }} onClick={confermaCortesia}>🖨 Stampa sulla RT</button>
+              <button className="tbtn" onClick={() => setCortV(null)}>Annulla</button>
+            </div>
           </div>
         </div>
       )}
