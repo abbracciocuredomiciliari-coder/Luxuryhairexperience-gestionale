@@ -304,12 +304,12 @@ export default function TouchVendite() {
                 <small>{euro(r.prezzoCent)} cad.{r.scontoPerc ? ` · −${r.scontoPerc}%` : ''}{r.operatore || vendOp ? ` · ${r.operatore || vendOp}` : ''}</small>
               </div>
               <div className="tcart-qty">
-                <button onClick={() => setQty(i, -1)}>−</button>
+                <button title="Togli 1 dalla quantità" onClick={() => setQty(i, -1)}>−</button>
                 <b>{r.quantita}</b>
-                <button onClick={() => setQty(i, 1)}>＋</button>
+                <button title="Aggiungi 1 alla quantità" onClick={() => setQty(i, 1)}>＋</button>
               </div>
               <b className="tcart-imp">{euro(r.prezzoCent * r.quantita)}</b>
-              <button className="tcart-del" onClick={() => togli(i)}>✕</button>
+              <button className="tcart-del" title="Togli questa voce dal carrello" onClick={() => togli(i)}>✕</button>
             </div>
           ))}
           {!righe.length && <div className="muted" style={{ padding: '18px 4px' }}>Tocca un servizio o un articolo per iniziare.</div>}
@@ -455,11 +455,14 @@ export default function TouchVendite() {
                   <b>{euro(v.totaleCent)}</b>
                   <span className={`tag-${v.rifFiscale?.stato === 'emesso' ? 'sage' : v.stornata ? 'off' : 'wait'}`}>{fisc(v)}</span>
                   <div className="trow">
-                    {!v.stornata && v.rifFiscale?.stato === 'non_emesso' && can('rt_emetti') && <button className="tbtn" onClick={() => stampaOra(v)}>🖨 RT</button>}
-                    {can('vendita') && <button className="tbtn" onClick={() => cortesia(v)}>🎁</button>}
-                    {can('reso_cambio') && !v.stornata && <button className="tbtn" onClick={() => setResV(resV?._id === v._id ? null : v)}>⇄</button>}
-                    {can('storno') && !v.stornata && <button className="tbtn warn" onClick={() => storna(v)}>Storno</button>}
-                    {can('void') && v.rifFiscale?.stato === 'emesso' && <button className="tbtn danger" onClick={() => voidFiscale(v)}>⛔ VOID</button>}
+                    {!v.stornata && v.rifFiscale?.stato === 'non_emesso' && can('rt_emetti') && (
+                      <button className="tbtn" title="Manda lo scontrino fiscale alla stampante RT" onClick={() => stampaOra(v)}>🖨<span className="tbtn-cap">stampa RT</span></button>)}
+                    {can('vendita') && (
+                      <button className="tbtn" title="Scontrino di cortesia — NON fiscale, serve al cliente per il cambio merce" onClick={() => cortesia(v)}>🎁<span className="tbtn-cap">cortesia</span></button>)}
+                    {can('reso_cambio') && !v.stornata && (
+                      <button className="tbtn" title="Reso o cambio articolo — il cliente riporta la merce e sceglie rimborso o buono" onClick={() => setResV(resV?._id === v._id ? null : v)}>⇄<span className="tbtn-cap">reso/cambio</span></button>)}
+                    {can('storno') && !v.stornata && <button className="tbtn warn" title="Storno interno — annulla tutta la vendita e l'incasso" onClick={() => storna(v)}>Storno</button>}
+                    {can('void') && v.rifFiscale?.stato === 'emesso' && <button className="tbtn danger" title="VOID fiscale — la RT stampa l'annullamento dello scontrino (solo se il giorno non è chiuso)" onClick={() => voidFiscale(v)}>⛔ VOID</button>}
                   </div>
                   {resV?._id === v._id && (
                     <div className="tresbox">

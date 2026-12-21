@@ -149,7 +149,7 @@ export default function TouchCassa() {
                 <small>{new Date(m.data).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })} · {m.metodo}{m.operatore ? ` · ${m.operatore}` : ''}</small>
               </div>
               <b className={m.tipo === 'entrata' ? 'pos' : 'neg'}>{m.tipo === 'entrata' ? '+' : '−'}{euro(m.importoCent)}</b>
-              {can('cassa_mov') && !m.automatico && <button className="tcart-del" onClick={() => eliminaMov(m._id)}>✕</button>}
+              {can('cassa_mov') && !m.automatico && <button className="tcart-del" title="Elimina questo movimento manuale" onClick={() => eliminaMov(m._id)}>✕</button>}
             </div>
           ))}
           {!movs.length && <div className="muted" style={{ padding: 20 }}>{cassaOk ? 'Nessun movimento oggi.' : 'Nessuno scontrino emesso oggi.'}</div>}

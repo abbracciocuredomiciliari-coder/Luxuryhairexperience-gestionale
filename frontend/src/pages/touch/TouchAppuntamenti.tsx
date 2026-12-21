@@ -170,9 +170,9 @@ export default function TouchAppuntamenti() {
           </div>
         </div>
         <div className="tagenda-nav">
-          <button className="tbtn" onClick={() => sposta(-1)}>‹</button>
-          <button className="tbtn" onClick={() => { setGiorno(dstr(new Date())); setWeekStart(() => { const d = new Date(); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d; }); }}>Oggi</button>
-          <button className="tbtn" onClick={() => sposta(1)}>›</button>
+          <button className="tbtn" title={vista === 'giorno' ? 'Giorno precedente' : 'Settimana precedente'} onClick={() => sposta(-1)}>‹</button>
+          <button className="tbtn" title="Torna a oggi" onClick={() => { setGiorno(dstr(new Date())); setWeekStart(() => { const d = new Date(); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d; }); }}>Oggi</button>
+          <button className="tbtn" title={vista === 'giorno' ? 'Giorno successivo' : 'Settimana successiva'} onClick={() => sposta(1)}>›</button>
           {vista === 'giorno' && <input type="date" className="tdate" value={giorno} onChange={e => setGiorno(e.target.value)} />}
           <div className="seg big">
             <button className={vista === 'giorno' ? 'on' : ''} onClick={() => setVista('giorno')}>Giorno</button>
