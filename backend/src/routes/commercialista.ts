@@ -5,11 +5,11 @@ import Order from '../models/Order';
 import Product from '../models/Product';
 import SupplierInvoice from '../models/SupplierInvoice';
 import CashClosure from '../models/CashClosure';
-import { requireAuth, requireRole, requireElevated } from '../middleware/auth';
+import { requireAuth, requireRole } from '../middleware/auth';
 
 const router = Router();
 // Commercialista = report per il contabile: accessibile a admin e commercialista
-router.use(requireAuth, requireRole('admin', 'commercialista'), requireElevated);
+router.use(requireAuth, requireRole('admin', 'commercialista'));
 
 const periodo = (req: any) => {
   const { from, to } = req.query;

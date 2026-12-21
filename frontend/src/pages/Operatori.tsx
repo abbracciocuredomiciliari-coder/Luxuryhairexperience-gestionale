@@ -4,6 +4,25 @@ import api from '../api';
 const REPARTI = ['parrucchiere', 'estetica', 'unghie', 'altro'];
 const GIORNI = ['Domenica', 'Lunedì', 'Martedì', 'Mercoledì', 'Giovedì', 'Venerdì', 'Sabato'];
 
+// Permessi cassa touch assegnabili dal titolare — 'master' = nessun limite
+const PERMESSI: { k: string; label: string }[] = [
+  { k: 'master', label: '⭐ Master — tutto + sicurezza (PIN operatori, passkey)' },
+  { k: 'gestionale', label: '🖥 Gestionale completo — può passare dalla cassa al PC' },
+  { k: 'rubrica', label: '📞 Vede telefoni e contatti (le proprie clienti sempre)' },
+  { k: 'appuntamenti', label: 'Agenda: crea/modifica' },
+  { k: 'vendita', label: 'Incassa + scontrino cortesia' },
+  { k: 'rt_emetti', label: 'Emette documento RT' },
+  { k: 'reso_cambio', label: 'Reso / cambio / buoni' },
+  { k: 'storno', label: 'Storno vendita' },
+  { k: 'void', label: '⛔ VOID fiscale' },
+  { k: 'sconto', label: 'Sconti e prezzo libero' },
+  { k: 'cassa_mov', label: 'Entrata / Uscita / movimenti' },
+  { k: 'cassa_chiusura', label: 'Chiusura cassa + rapporti RT' },
+  { k: 'storico', label: 'Storico vendite e report' },
+  { k: 'magazzino', label: 'Boutique / prodotti / ordini' },
+  { k: 'listino', label: 'Modifica prezzi listino' },
+];
+
 export default function Operatori() {
   const [operatori, setOperatori] = useState<any[]>([]);
   const [daAssegnare, setDaAssegnare] = useState<any[]>([]);
@@ -32,10 +51,24 @@ export default function Operatori() {
   };
 
   const salva = async (o: any) => {
-    await api.put(`/operators/${o._id}`, o); setEdit(null); carica();
+    setErr('');
+    try {
+      await api.put(`/operators/${o._id}`, o); setEdit(null); carica();
+    } catch (e: any) {
+      setErr(e?.response?.data?.message || 'Errore salvataggio — riprova');
+    }
+  };
+  // PIN personale cassa touch: lo decide il titolare, l'operatore non lo vede qui
+  const salvaPin = async (o: any, rimuovi = false) => {
+    setErr('');
+    try {
+      await api.post(`/operators/${o._id}/pin`, { pin: rimuovi ? '' : (edit?.pinCassa || '') });
+      setEdit(edit ? { ...edit, pinCassa: '' } : edit); carica();
+    } catch (e: any) { setErr(e?.response?.data?.message || 'Errore PIN'); }
   };
   const toggleAttivo = async (o: any) => {
-    await api.put(`/operators/${o._id}`, { attivo: !o.attivo }); carica();
+    try { await api.put(`/operators/${o._id}`, { attivo: !o.attivo }); carica(); }
+    catch (e: any) { setErr(e?.response?.data?.message || 'Errore'); }
   };
   const elimina = async (o: any) => {
     if (!confirm(`Eliminare definitivamente ${o.nome}?`)) return;
@@ -211,6 +244,8 @@ export default function Operatori() {
               {o.nome} {!o.attivo && <span className="tag off">disattivo</span>}
               {o.mostraSito === false && <span className="tag off">non sul sito</span>}
               {o.prenotabile === false && <span className="tag off" title="Lavora internamente: i clienti gli vengono assegnati dal gestionale, ma non e' prenotabile dal sito">solo interno</span>}
+              {o.pinSet && <span className="tag" title="PIN cassa touch assegnato">🔑 PIN</span>}
+              {(o.permessi || []).includes('master') && <span className="tag" title="Nessun limite sulla cassa touch">⭐ master</span>}
             </h3>
             <div className="row">
               <button className="btn alt sm" onClick={() => setEdit(edit?._id === o._id ? null : JSON.parse(JSON.stringify(o)))}>
@@ -282,6 +317,47 @@ export default function Operatori() {
                   </label>
                 </div>
               </div>
+
+              <h4 className="mt">🔑 PIN personale cassa touch <small className="muted">— lo decide il titolare; l'operatore lo usa per identificarsi</small></h4>
+              <div className="row">
+                <input type="text" inputMode="numeric" placeholder={o.pinSet ? 'Nuovo PIN (4–8 cifre)' : 'Assegna PIN (4–8 cifre)'}
+                  value={edit.pinCassa || ''} autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false}
+                  onChange={e => setEdit({ ...edit, pinCassa: e.target.value.replace(/\D/g, '').slice(0, 8) })}
+                  style={{ width: 190, WebkitTextSecurity: 'disc' } as any} />
+                <button className="btn sm" onClick={() => salvaPin(o)} disabled={!edit.pinCassa || edit.pinCassa.length < 4}>
+                  {o.pinSet ? 'Cambia PIN' : 'Assegna PIN'}
+                </button>
+                {o.pinSet && <button className="linkbtn" onClick={() => salvaPin(o, true)}>rimuovi PIN</button>}
+                {o.pinSet && <span className="tag">🔑 assegnato</span>}
+              </div>
+
+              <h4 className="mt">Permessi cassa touch <small className="muted">— cosa può fare quando si identifica col PIN</small></h4>
+              <div className="row wrap">
+                {PERMESSI.map(p => (
+                  <label key={p.k} className="checkrow" style={{ minWidth: 200 }}>
+                    <input type="checkbox"
+                      checked={(edit.permessi || []).includes(p.k) || (p.k !== 'master' && (edit.permessi || []).includes('master'))}
+                      disabled={p.k !== 'master' && (edit.permessi || []).includes('master')}
+                      onChange={e => setEdit({ ...edit, permessi: e.target.checked ? [...(edit.permessi || []), p.k] : (edit.permessi || []).filter((x: string) => x !== p.k) })} />
+                    {p.label}
+                  </label>
+                ))}
+              </div>
+              <small className="muted">Salva con "Salva turni e reparti" — i lucchetti stealth (vendite da battere, cassa completa) restano protetti dalla passkey segreta per tutti, anche per master.</small>
+
+              <h4 className="mt">Condivisione clienti <small className="muted">— vede i telefoni anche delle clienti di:</small></h4>
+              <div className="row wrap">
+                {operatori.filter(x => x._id !== o._id && x.attivo).map(x => (
+                  <label key={x._id} className="checkrow" style={{ minWidth: 200 }}>
+                    <input type="checkbox"
+                      checked={(edit.condividiClienti || []).map(String).includes(String(x._id))}
+                      onChange={e => setEdit({ ...edit, condividiClienti: e.target.checked ? [...(edit.condividiClienti || []), x._id] : (edit.condividiClienti || []).filter((id: any) => String(id) !== String(x._id)) })} />
+                    {x.nome}
+                  </label>
+                ))}
+                {operatori.filter(x => x._id !== o._id && x.attivo).length === 0 && <span className="muted small">Nessun altro operatore.</span>}
+              </div>
+              <small className="muted">Per due profili della stessa persona (es. "Michele" e "Michele pacchetto"): spunta qui e sul profilo dell'altro, così vedono le stesse clienti.</small>
             </>
           )}
 

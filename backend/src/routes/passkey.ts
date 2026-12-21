@@ -2,7 +2,7 @@ import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import SalonConfig from '../models/SalonConfig';
-import { requireAuth, requireRole, isElevated, invalidatePvCache, AuthRequest } from '../middleware/auth';
+import { requireAuth, requireRole, requirePower, isElevated, invalidatePvCache, AuthRequest } from '../middleware/auth';
 
 const router = Router();
 router.use(requireAuth);
@@ -49,7 +49,7 @@ router.post('/setup', requireRole('admin'), async (req, res) => {
 // POST /api/passkey/cambia { master, nuovo } — cambia la passkey delle
 // funzioni protette. Richiede il MASTER (diverso dalla passkey, solo titolari).
 // Incrementa la versione → tutti gli sblocchi attivi decadono subito.
-router.post('/cambia', async (req, res) => {
+router.post('/cambia', requirePower('admin'), async (req, res) => {
   const { master, nuovo } = req.body || {};
   if (!PIN_OK(nuovo)) return res.status(400).json({ message: 'Nuova passkey: 4–8 cifre' });
   const cfg = await cfgDoc();
@@ -64,7 +64,7 @@ router.post('/cambia', async (req, res) => {
 });
 
 // POST /api/passkey/master { master, nuovoMaster } — ruota anche il master
-router.post('/master', async (req, res) => {
+router.post('/master', requirePower('admin'), async (req, res) => {
   const { master, nuovoMaster } = req.body || {};
   if (!PIN_OK(nuovoMaster)) return res.status(400).json({ message: 'Nuovo master: 4–8 cifre' });
   const cfg = await cfgDoc();

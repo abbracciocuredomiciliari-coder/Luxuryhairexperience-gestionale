@@ -340,6 +340,14 @@ export default function Vendite() {
     } catch (e: any) { setErr(e?.response?.data?.message || 'Errore storno'); }
   };
 
+  // Corregge il metodo di incasso (contanti ↔ pos) prima della chiusura cassa.
+  const cambiaMetodo = async (v: any) => {
+    const altro = v.metodo === 'contanti' ? 'pos' : 'contanti';
+    if (!window.confirm(`Vendita n. ${v.numero}: cambiare il metodo da ${v.metodo} a ${altro}?\nIl movimento di cassa viene corretto di conseguenza. Si può fare solo prima della chiusura del giorno.`)) return;
+    try { await api.patch(`/sales/${v._id}/metodo`, { metodo: altro }); carica(); }
+    catch (e: any) { setErr(e?.response?.data?.message || 'Errore cambio metodo'); }
+  };
+
   // Reso/cambio di una sola riga: rientra in giacenza e poi si sceglie
   // tra rimborso in cassa, buono spendibile in negozio o cambio articolo.
   // Il cambio usa il credito-buono interno per chiudere la differenza.
@@ -531,7 +539,7 @@ export default function Vendite() {
           <div className="row" style={{ gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>
             <select value={libOp} onChange={e => setLibOp(e.target.value)} style={{ flex: 1, minWidth: 160 }}>
               <option value="">👩‍💼 Chi l'ha eseguito? (facoltativo)</option>
-              {operatori.map((o: any) => <option key={o._id} value={o.nome}>{o.nome}</option>)}
+              {operatori.filter((o: any) => !(o.permessi || []).includes('master')).map((o: any) => <option key={o._id} value={o.nome}>{o.nome}</option>)}
             </select>
             <label className="checkrow" style={{ color: '#e8e4d8' }}>
               <input type="checkbox" checked={libProd} onChange={e => setLibProd(e.target.checked)} /> È un prodotto
@@ -916,7 +924,7 @@ export default function Vendite() {
                       style={!vendOp ? { borderColor: '#c0392b', outline: '2px solid #c0392b66' } : undefined}
                       title="Obbligatorio: chi ha eseguito la prestazione (va nel report operatori)">
                       <option value="">👩‍💼 Operatore *</option>
-                      {operatori.map((o: any) => <option key={o._id} value={o.nome}>{o.nome}</option>)}
+                      {operatori.filter((o: any) => !(o.permessi || []).includes('master')).map((o: any) => <option key={o._id} value={o.nome}>{o.nome}</option>)}
                     </select>
                   )}
                   <select value={metodo} onChange={e => setMetodo(e.target.value)}>{METODI.map(m => <option key={m}>{m}</option>)}</select>
@@ -950,14 +958,13 @@ export default function Vendite() {
         {dabOk
           ? <>
               <button className={`pbtn ${fFisc === 'pendenti' ? 'blue' : 'grey'}`} onClick={() => setFFisc('pendenti')}>⏳ da battere{nPendenti ? ` (${nPendenti})` : ''}</button>
-              <button className="pbtn red" title="Blocca subito: torna lucchetto"
-                onClick={chiudiDab}>✕</button>
+              <button className="pbtn red sm" onClick={chiudiDab}>✕</button>
             </>
           : <>
-              <button className="pbtn grey" title="Protetto" onClick={() => {
+              <button className="pbtn grey sm" onClick={() => {
                 if (elev && !dabLocked()) { apriDab(); return; } // mai chiuso a mano: la sessione riapre i 30min
                 if (lockMsg) { setShowN(v => !v); return; } // secondo click → mostra/nasconde il conteggio
-                setLockMsg('Funzione non disponibile'); setStealthPin('');
+                setLockMsg(' '); setStealthPin('');
                 stealthRef.current?.focus(); // input già nel DOM: il primo tasto si perde mai
               }}>🔒{lockMsg && showN && nPendenti ? ` (${nPendenti})` : ''}</button>
               {/* Input PIN invisibile SEMPRE nel DOM: al primo click del lucchetto
@@ -972,7 +979,6 @@ export default function Vendite() {
                 }}
                 onBlur={() => { setLockMsg(''); setShowN(false); setStealthPin(''); }}
                 style={{ width: 1, height: 1, opacity: 0.02, border: 'none', padding: 0, position: 'absolute' }} />
-              {lockMsg && <span className="muted small">{lockMsg}</span>}
             </>}
       </div>
       <table className="tbl">
@@ -1015,6 +1021,9 @@ export default function Vendite() {
               <td className="r">{euro(v.totaleCent)}</td>
               {elev && <td className="r">{v.utileCent ? euro(v.utileCent) : '—'}</td>}
               <td className="nowrap">{!v.stornata && <>
+                {(v.metodo === 'contanti' || v.metodo === 'pos') &&
+                  <button className="pbtn grey" onClick={() => cambiaMetodo(v)}
+                    title="Correggi il metodo di incasso (contanti ↔ pos) — solo prima della chiusura cassa">⇄ metodo</button>}
                 <button className="pbtn gold" onClick={() => setCortV(v)} title="Anteprima e stampa dello scontrino di cortesia NON fiscale (codice LHX per il cambio)">🎁 cortesia</button>
                 <button className="pbtn blue" onClick={() => chiedi(() => setResoV(v))}>{elev ? '⇄ reso/cambio' : '🔒 reso/cambio'}</button>
                 <button className="pbtn red" onClick={() => chiedi(() => storna(v))}>{elev ? '✕ storno' : '🔒 storno'}</button>

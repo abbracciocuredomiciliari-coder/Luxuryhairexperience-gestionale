@@ -21,13 +21,16 @@ export default function CartellaCliente() {
   const [err, setErr] = useState('');
   const [operatori, setOperatori] = useState<any[]>([]);
   const [prop, setProp] = useState('');
+  const [cards, setCards] = useState<any[]>([]);
+  const [nuovaCard, setNuovaCard] = useState<any>(null);
   const { elev, chiedi } = usePasskey();
 
   const carica = () => api.get(`/clients/${id}`).then(r => {
     setData(r.data); setEdit(r.data.client);
     setProp(r.data.client.operatoreOrigine?._id || r.data.client.acquisitaDa?._id || '');
   }).catch(() => {});
-  useEffect(() => { carica(); }, [id, elev]);
+  const caricaCards = () => api.get(`/cards?client=${id}`).then(r => setCards(r.data || [])).catch(() => {});
+  useEffect(() => { carica(); caricaCards(); }, [id, elev]);
   useEffect(() => { api.get('/operators/all').then(r => setOperatori((r.data || []).filter((o: any) => o.attivo))).catch(() => {}); }, []);
 
   const salva = async () => {
@@ -49,6 +52,28 @@ export default function CartellaCliente() {
     setErr('');
     try { await api.patch(`/clients/${id}/proprietario`, { operatoreId: prop || null }); carica(); }
     catch (e: any) { setErr(e?.response?.data?.message || 'Errore assegnazione'); }
+  };
+
+  const scalaCard = async (card: any, delta: number) => {
+    setErr('');
+    try { const { data } = await api.patch(`/cards/${card._id}/scala`, { delta }); setCards(cards.map(x => x._id === card._id ? data : x)); }
+    catch (e: any) { setErr(e?.response?.data?.message || 'Errore scalatura'); }
+  };
+  const eliminaCard = async (card: any) => {
+    if (!confirm(`Eliminare la card "${card.nome}"?`)) return;
+    setErr('');
+    try { await api.delete(`/cards/${card._id}`); setCards(cards.filter(x => x._id !== card._id)); }
+    catch (e: any) { setErr(e?.response?.data?.message || 'Solo il master può eliminare le card'); }
+  };
+  const registraCard = async () => {
+    setErr('');
+    try {
+      const { data } = await api.post('/cards', {
+        clientId: id, nome: nuovaCard.nome, trattamento: nuovaCard.trattamento,
+        totale: nuovaCard.totale, note: nuovaCard.note,
+      });
+      setCards([data, ...cards]); setNuovaCard(null);
+    } catch (e: any) { setErr(e?.response?.data?.message || 'Errore registrazione card'); }
   };
 
   const elimina = async () => {
@@ -148,6 +173,40 @@ export default function CartellaCliente() {
             ) : c.birthDate ? (
               <p className="small">Il giorno del compleanno ({new Date(c.birthDate).toLocaleDateString('it-IT', { day: 'numeric', month: 'long' })}) il sistema emette in automatico il buono <b>piega gratuita</b> e glielo manda via email.</p>
             ) : null}
+          </div>
+          <div className="mPanel">
+            <h3>🎫 Card e pacchetti ({cards.filter(x => x.attiva).length} attive)</h3>
+            {cards.length === 0 && !nuovaCard && <p className="small">Nessuna card attiva. Le card vendute in cassa alla cliente compaiono qui da sole.</p>}
+            {cards.map(cd => (
+              <div key={cd._id} style={{ border: '1px solid var(--line)', borderRadius: 8, padding: '8px 10px', marginBottom: 8, opacity: cd.attiva ? 1 : 0.55 }}>
+                <div className="row between">
+                  <b>{cd.nome}</b>
+                  <span className={`tag ${cd.attiva ? '' : 'off'}`}>{cd.attiva ? `${cd.usate}/${cd.totale} usate` : 'esaurita'}</span>
+                </div>
+                {cd.trattamento && <div className="small muted" style={{ marginTop: 2 }}>{cd.trattamento}</div>}
+                <div style={{ height: 6, background: '#eee', borderRadius: 3, margin: '6px 0' }}>
+                  <div style={{ height: 6, borderRadius: 3, width: `${Math.min(100, (cd.usate / cd.totale) * 100)}%`, background: cd.attiva ? 'var(--forest)' : '#999' }} />
+                </div>
+                <div className="row" style={{ gap: 6 }}>
+                  {cd.attiva && <button className="btn sm" onClick={() => scalaCard(cd, 1)}>✓ Scala 1 utilizzo</button>}
+                  {cd.usate > 0 && <button className="btn alt sm" onClick={() => scalaCard(cd, -1)}>−1</button>}
+                  <button className="btn danger sm" onClick={() => eliminaCard(cd)}>✕</button>
+                </div>
+              </div>
+            ))}
+            {!nuovaCard
+              ? <button className="btn alt sm" onClick={() => setNuovaCard({ nome: '', trattamento: '', totale: 1, note: '' })}>＋ Registra card a mano</button>
+              : (
+                <div style={{ border: '1px dashed var(--line)', borderRadius: 8, padding: 10 }}>
+                  <div className="field"><span>Nome card</span><input value={nuovaCard.nome} onChange={e => setNuovaCard({ ...nuovaCard, nome: e.target.value })} placeholder="es. CARD 8 PIEGHE" /></div>
+                  <div className="field"><span>Trattamento coperto</span><input value={nuovaCard.trattamento} onChange={e => setNuovaCard({ ...nuovaCard, trattamento: e.target.value })} placeholder="es. piega" /></div>
+                  <div className="field"><span>Utilizzi compresi</span><input type="number" min={1} value={nuovaCard.totale} onChange={e => setNuovaCard({ ...nuovaCard, totale: Number(e.target.value) })} /></div>
+                  <div className="row mt">
+                    <button className="btn sm" onClick={registraCard}>Salva card</button>
+                    <button className="btn alt sm" onClick={() => setNuovaCard(null)}>annulla</button>
+                  </div>
+                </div>
+              )}
           </div>
           <div className="mPanel">
             <h3>Privacy</h3>

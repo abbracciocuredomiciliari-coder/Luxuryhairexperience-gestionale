@@ -2,7 +2,7 @@ import { Router } from 'express';
 import Appointment from '../models/Appointment';
 import Client from '../models/Client';
 import Operator from '../models/Operator';
-import { requireAuth, requireElevated } from '../middleware/auth';
+import { requireAuth, requirePower } from '../middleware/auth';
 
 const router = Router();
 router.use(requireAuth);
@@ -11,7 +11,7 @@ router.use(requireAuth);
 // "Clienti proprie" = cliente originaria dell'operatore (operatoreOrigine)
 // oppure cliente del salone che l'operatore ha acquisito (acquisitaDa).
 // Il fatturato si calcola solo sugli appuntamenti completati.
-router.get('/operatori', requireElevated, async (req, res) => {
+router.get('/operatori', requirePower('storico'), async (req, res) => {
   const [y, m] = String(req.query.mese || '').split('-').map(Number);
   const now = new Date();
   const anno = y > 2000 ? y : now.getFullYear();

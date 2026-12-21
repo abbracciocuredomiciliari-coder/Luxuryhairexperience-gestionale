@@ -7,6 +7,7 @@ export interface AuthRequest extends Request {
   userId?: string;
   userRole?: string;
   clientId?: string;
+  op?: { id: string; nome: string; permessi: string[]; cc?: string[] } | null;
 }
 
 // Token interni (admin/staff)
@@ -73,6 +74,50 @@ export async function requireElevated(req: AuthRequest, res: Response, next: Nex
 
 // Per endpoint che restano aperti ma mascherano dati sensibili (contatti)
 export function isElevated(req: Request) { return checkElev(req); }
+
+// ── Operatore cassa touch: token personale (header x-operator) ──────────────
+// Il PIN personale (assegnato dal titolare) identifica l'operatore → JWT con
+// permessi valido un turno (12h). 'master' nei permessi = nessun limite.
+// I lucchetti stealth (cassa completa, vendite da battere) restano SOLO
+// elevazione passkey: nessun token operatore li apre.
+export const signOp = (op: { _id: any; nome: string; permessi?: string[]; condividiClienti?: any[] }) =>
+  jwt.sign({ type: 'op', opId: String(op._id), nome: op.nome, permessi: op.permessi || [], cc: (op.condividiClienti || []).map(String) }, JWT_SECRET, { expiresIn: '12h' });
+
+// Legge l'eventuale token operatore senza bloccare: popola req.op
+export function opAttivo(req: AuthRequest) {
+  if (req.op !== undefined) return req.op;
+  req.op = null;
+  const t = String(req.headers['x-operator'] || '');
+  if (t) {
+    try {
+      const p = jwt.verify(t, JWT_SECRET) as any;
+      if (p.type === 'op' && p.opId) req.op = { id: String(p.opId), nome: String(p.nome || ''), permessi: p.permessi || [], cc: p.cc || [] };
+    } catch { /* token op scaduto o non valido */ }
+  }
+  return req.op;
+}
+
+// Se un operatore è identificato (token PIN personale) valgono i SUOI permessi:
+// 'master' = nessun limite, altrimenti serve la spunta specifica — anche sulla
+// postazione gestionale. Senza operatore: admin (titolare) passa, poi lo
+// sblocco passkey, altrimenti 403.
+export function requirePower(perm: string) {
+  return async (req: AuthRequest, res: Response, next: NextFunction) => {
+    const op = opAttivo(req);
+    if (op) {
+      if (op.permessi.includes('master') || op.permessi.includes(perm)) return next();
+      return res.status(403).json({ message: 'Funzione non autorizzata per questo operatore', opDenied: true });
+    }
+    // Token operatore presente ma scaduto/non valido: NON ricade su admin —
+    // l'operatore deve ri-identificarsi col PIN.
+    if (req.headers['x-operator']) {
+      return res.status(403).json({ message: 'Sessione operatore scaduta — reinserisci il PIN', opDenied: true, opExpired: true });
+    }
+    if (req.userRole === 'admin') return next();
+    if (await checkElev(req)) return next();
+    return res.status(403).json({ message: 'Funzione non autorizzata per questo operatore', opDenied: true });
+  };
+}
 
 // Token clienti (link magico cartella) — solo accesso alla propria cartella
 export function requireClient(req: AuthRequest, res: Response, next: NextFunction) {

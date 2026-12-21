@@ -2,7 +2,7 @@ import { Router } from 'express';
 import CashMovement from '../models/CashMovement';
 import CashClosure from '../models/CashClosure';
 import Sale from '../models/Sale';
-import { requireAuth, requireElevated } from '../middleware/auth';
+import { requireAuth, requirePower, opAttivo } from '../middleware/auth';
 
 // Vista "solo scontrini emessi": i movimenti legati a vendite senza documento
 // fiscale (né emesso né battuto a mano) escono dai totali della cassa.
@@ -20,13 +20,13 @@ const filtraFiscali = async (movs: any[]) => {
 const router = Router();
 // Cassa = movimenti, totali e chiusure: tutta protetta da passkey.
 // Le vendite registrano gli incassi via /api/sales, non passano da qui.
-router.use(requireAuth, requireElevated);
+router.use(requireAuth);
 
 export const METODI = ['contanti', 'pos', 'mypos', 'bonifico'];
 export const REPARTI = ['parrucchiere', 'estetica', 'unghie', 'abbigliamento', 'altro'];
 
 // GET /api/cash/movimenti?from=&to=&tipo=&metodo=&reparto=
-router.get('/movimenti', async (req, res) => {
+router.get('/movimenti', requirePower('cassa_mov'), async (req, res) => {
   const { from, to, tipo, metodo, reparto } = req.query;
   const q: any = {};
   if (from || to) {
@@ -43,20 +43,21 @@ router.get('/movimenti', async (req, res) => {
 });
 
 // POST /api/cash/movimenti — movimento manuale (entrata o uscita)
-router.post('/movimenti', async (req, res) => {
-  const { tipo, reparto, metodo, importoCent, nota, data } = req.body || {};
+router.post('/movimenti', requirePower('cassa_mov'), async (req, res) => {
+  const { tipo, reparto, metodo, importoCent, nota, data, operatore } = req.body || {};
   if (!tipo || !importoCent || importoCent <= 0) {
     return res.status(400).json({ message: 'Tipo e importo obbligatori' });
   }
   const m = await CashMovement.create({
     tipo, reparto: reparto || 'altro', metodo: metodo || 'contanti',
-    importoCent, nota, data: data ? new Date(`${data}T12:00:00`) : new Date(),
+    importoCent, nota, operatore: opAttivo(req)?.nome || String(operatore || ''),
+    data: data ? new Date(`${data}T12:00:00`) : new Date(),
     collegamento: { tipo: 'manuale' },
   });
   res.status(201).json(m);
 });
 
-router.delete('/movimenti/:id', async (req, res) => {
+router.delete('/movimenti/:id', requirePower('cassa_mov'), async (req, res) => {
   const m = await CashMovement.findById(req.params.id);
   if (!m) return res.status(404).json({ message: 'Movimento non trovato' });
   if (m.automatico) return res.status(400).json({ message: 'Movimento automatico: annullare il documento collegato' });
@@ -65,7 +66,7 @@ router.delete('/movimenti/:id', async (req, res) => {
 });
 
 // GET /api/cash/giornata/:giorno — atteso per metodo di un giorno (per la chiusura)
-router.get('/giornata/:giorno', async (req, res) => {
+router.get('/giornata/:giorno', requirePower('cassa_mov'), async (req, res) => {
   const giorno = req.params.giorno;
   let movs = await CashMovement.find({
     data: { $gte: new Date(`${giorno}T00:00:00`), $lte: new Date(`${giorno}T23:59:59.999`) },
@@ -87,7 +88,7 @@ router.get('/giornata/:giorno', async (req, res) => {
 });
 
 // POST /api/cash/chiusura — chiusura di giornata con verificato per metodo
-router.post('/chiusura', async (req, res) => {
+router.post('/chiusura', requirePower('cassa_chiusura'), async (req, res) => {
   const { giorno, perMetodo, chiusaDa, note } = req.body || {};
   if (!giorno || !Array.isArray(perMetodo)) return res.status(400).json({ message: 'Giorno e verifiche per metodo obbligatori' });
   const exist = await CashClosure.findOne({ giorno });
@@ -111,8 +112,16 @@ router.post('/chiusura', async (req, res) => {
   res.status(201).json(c);
 });
 
+// POST /api/cash/chiusura/:giorno/riapri — annulla la chiusura di un giorno.
+// SOLO master: serve per correggere metodi/movimenti e poi richiudere.
+router.post('/chiusura/:giorno/riapri', requirePower('admin'), async (req, res) => {
+  const c = await CashClosure.findOneAndDelete({ giorno: req.params.giorno });
+  if (!c) return res.status(404).json({ message: 'Nessuna chiusura per questo giorno' });
+  res.json({ message: `Giornata ${req.params.giorno} riaperta`, riapertaDa: opAttivo(req)?.nome || 'gestionale' });
+});
+
 // GET /api/cash/chiusure — storico chiusure
-router.get('/chiusure', async (_req, res) => {
+router.get('/chiusure', requirePower('cassa_chiusura'), async (_req, res) => {
   res.json(await CashClosure.find().sort({ giorno: -1 }).limit(120));
 });
 

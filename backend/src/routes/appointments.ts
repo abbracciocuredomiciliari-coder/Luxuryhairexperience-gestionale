@@ -5,7 +5,7 @@ import Service from '../models/Service';
 import Operator from '../models/Operator';
 import Sale from '../models/Sale';
 import CashMovement from '../models/CashMovement';
-import { requireAuth, isElevated } from '../middleware/auth';
+import { requireAuth, isElevated, requirePower, opAttivo } from '../middleware/auth';
 import { operatoreOccupato } from '../utils/agenda';
 
 const router = Router();
@@ -17,14 +17,27 @@ const POPULATE = [
   { path: 'operator', select: 'nome reparti' },
 ];
 
-// Senza passkey i contatti dei clienti restano coperti anche dentro l'agenda
+// Contatti coperti di default. Visibili: passkey stealth, operatore master o
+// 'rubrica', oppure cliente PROPRIA dell'operatore (operatoreOrigine/acquisitaDa).
 const maschera = async (req: any, docs: any) => {
-  if (await isElevated(req)) return docs;
+  const op = opAttivo(req);
+  // Operatore identificato → valgono i suoi permessi; la passkey sbloccata
+  // sulla postazione non scavalca. Elevazione solo senza operatore (admin).
+  const rubrica = op
+    ? (op.permessi.includes('master') || op.permessi.includes('rubrica'))
+    : (!req.headers['x-operator'] && await isElevated(req));
   const uno = !Array.isArray(docs);
   const arr = (uno ? [docs] : docs).map((d: any) => {
     const o = d?.toObject ? d.toObject() : d;
-    if (o?.client?.email) o.client.email = '•••@•••';
-    if (o?.client?.phone) o.client.phone = '••••••';
+    const c = o?.client;
+    if (c && !rubrica && !(!!op?.id && (
+      String(c.operatoreOrigine?._id || c.operatoreOrigine || '') === op.id ||
+      String(c.acquisitaDa?._id || c.acquisitaDa || '') === op.id ||
+      (op.cc || []).includes(String(c.operatoreOrigine?._id || c.operatoreOrigine || '')) ||
+      (op.cc || []).includes(String(c.acquisitaDa?._id || c.acquisitaDa || ''))))) {
+      if (c.email) c.email = '•••@•••';
+      if (c.phone) c.phone = '••••••';
+    }
     return o;
   });
   return uno ? arr[0] : arr;
@@ -53,7 +66,7 @@ router.get('/today', async (req, res) => {
 
 // POST /api/appointments — nuovo appuntamento interno.
 // Se è indicato operator, controllo conflitto sull'intero intervallo.
-router.post('/', async (req, res) => {
+router.post('/', requirePower('appuntamenti'), async (req, res) => {
   const { clientId, serviceId, data, ora, operatorId, reparto, note, prezzo } = req.body || {};
   if (!clientId || !data || !ora) {
     return res.status(400).json({ message: 'Cliente, data e ora obbligatori' });
@@ -98,7 +111,7 @@ router.post('/', async (req, res) => {
 });
 
 // PATCH /api/appointments/:id — sposta/modifica (ricontrolla i conflitti se cambia l'operatore o l'orario)
-router.patch('/:id', async (req, res) => {
+router.patch('/:id', requirePower('appuntamenti'), async (req, res) => {
   const app = await Appointment.findById(req.params.id);
   if (!app) return res.status(404).json({ message: 'Appuntamento non trovato' });
   const { data, ora, operatorId, reparto, note, prezzo, serviceId } = req.body || {};
@@ -137,7 +150,7 @@ router.patch('/:id', async (req, res) => {
   res.json(await maschera(req, await app.populate(POPULATE)));
 });
 
-router.patch('/:id/stato', async (req, res) => {
+router.patch('/:id/stato', requirePower('appuntamenti'), async (req, res) => {
   const { stato } = req.body || {};
   if (!['prenotato', 'confermato', 'completato', 'annullato', 'no_show'].includes(stato)) {
     return res.status(400).json({ message: 'Stato non valido' });
@@ -147,7 +160,7 @@ router.patch('/:id/stato', async (req, res) => {
   res.json(await maschera(req, app));
 });
 
-router.delete('/:id', async (req, res) => {
+router.delete('/:id', requirePower('appuntamenti'), async (req, res) => {
   await Appointment.findByIdAndDelete(req.params.id);
   res.json({ message: 'Eliminato' });
 });
@@ -156,7 +169,7 @@ router.delete('/:id', async (req, res) => {
 // riga tipo 'appuntamento' collegata (rifId), con cliente/operatore/prezzo
 // presi dalla prenotazione. Crea il movimento cassa come una vendita da banco
 // e segna l'appuntamento come incassato (niente doppi).
-router.post('/:id/incassa', async (req, res) => {
+router.post('/:id/incassa', requirePower('vendita'), async (req, res) => {
   try {
     const a = await Appointment.findById(req.params.id)
       .populate('operator', 'nome').populate('service', 'nome').populate('client', 'firstName lastName');

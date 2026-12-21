@@ -24,6 +24,7 @@ import salonRoutes from './routes/salon';
 import notificationRoutes from './routes/notifications';
 import passkeyRoutes from './routes/passkey';
 import statsRoutes from './routes/stats';
+import cardRoutes from './routes/cards';
 import { avviaJobCompleanni } from './jobs/compleanni';
 
 const app = express();
@@ -56,6 +57,7 @@ app.use('/api/salon', salonRoutes);
 app.use('/api/notifications', notificationRoutes);
 app.use('/api/passkey', passkeyRoutes);
 app.use('/api/stats', statsRoutes);
+app.use('/api/cards', cardRoutes);
 app.use('/uploads', express.static(path.join(__dirname, '..', 'uploads')));
 
 connectDB()

@@ -11,6 +11,8 @@ const cashMovementSchema = new mongoose.Schema({
   importoCent: { type: Number, required: true },
   nota: { type: String, default: '' },
   automatico: { type: Boolean, default: false },
+  // Operatore identificato sulla cassa touch (vuoto = gestionale desktop)
+  operatore: { type: String, default: '' },
   collegamento: {
     tipo: { type: String, enum: ['sale', 'order', 'supplier_invoice', 'supplier_payment', 'storno', 'manuale'], default: 'manuale' },
     rifId: { type: mongoose.Schema.Types.ObjectId },

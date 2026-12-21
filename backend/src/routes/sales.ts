@@ -4,18 +4,23 @@ import Sale from '../models/Sale';
 import Product from '../models/Product';
 import Order from '../models/Order';
 import CashMovement from '../models/CashMovement';
+import CashClosure from '../models/CashClosure';
 import Buono from '../models/Buono';
 import Appointment from '../models/Appointment';
 import Client from '../models/Client';
 import Operator from '../models/Operator';
-import { requireAuth, requireElevated } from '../middleware/auth';
+import Service from '../models/Service';
+import ClientCard from '../models/ClientCard';
+import { requireAuth, requirePower, opAttivo } from '../middleware/auth';
 
 const nuovoCodiceBuono = () => `LUX-BUONO-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
 
 const router = Router();
 router.use(requireAuth);
 
-// GET /api/sales?from=&to=
+// GET /api/sales?from=&to=&fiscali=1
+// fiscali=1 → solo vendite con documento fiscale emesso o battuto a mano
+// (vista "riservata": stesso filtro dei movimenti di cassa).
 router.get('/', async (req, res) => {
   const { from, to } = req.query;
   const q: any = {};
@@ -24,6 +29,7 @@ router.get('/', async (req, res) => {
     if (from) q.createdAt.$gte = new Date(`${from}T00:00:00`);
     if (to) q.createdAt.$lte = new Date(`${to}T23:59:59.999`);
   }
+  if (req.query.fiscali) q['rifFiscale.stato'] = { $in: ['emesso', 'manuale'] };
   res.json(await Sale.find(q).populate('client', 'firstName lastName').sort({ numero: -1 }).limit(300));
 });
 
@@ -51,7 +57,7 @@ router.get('/cortesia/:codice', async (req, res) => {
 
 // GET /api/sales/utile?from=&to= — margine articoli: vendite non stornate
 // + ordini sito non annullati, raggruppato per articolo.
-router.get('/utile', requireElevated, async (req, res) => {
+router.get('/utile', requirePower('storico'), async (req, res) => {
   const { from, to } = req.query;
   const range: any = {};
   if (from) range.$gte = new Date(`${from}T00:00:00`);
@@ -118,7 +124,7 @@ async function scaricaRighe(righe: any[]) {
 // GET /api/sales/report/periodo?from&to — ripartizione del venduto:
 // parrucchiere (servizi/prestazioni) vs abbigliamento (articoli boutique)
 // + incassato per operatore (righe libere e appuntamenti). Passkey.
-router.get('/report/periodo', requireElevated, async (req, res) => {
+router.get('/report/periodo', requirePower('storico'), async (req, res) => {
   const { from, to } = req.query;
   const q: any = { stornata: false };
   if (from || to) {
@@ -216,7 +222,7 @@ router.get('/buono/:codice', async (req, res) => {
 
 // POST /api/sales/buono/:codice/email — manda il buono via email alla cliente
 // (per quando non si può stampare). {email, nome?}
-router.post('/buono/:codice/email', requireElevated, async (req, res) => {
+router.post('/buono/:codice/email', requirePower('reso_cambio'), async (req, res) => {
   const email = String(req.body?.email || '').toLowerCase().trim();
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return res.status(400).json({ message: 'Email non valida' });
   const b = await Buono.findOne({ codice: String(req.params.codice).toUpperCase().trim() });
@@ -230,15 +236,17 @@ router.post('/buono/:codice/email', requireElevated, async (req, res) => {
 });
 
 // GET /api/sales/buoni — elenco buoni emessi (passkey)
-router.get('/buoni', requireElevated, async (_req, res) => {
+router.get('/buoni', requirePower('reso_cambio'), async (_req, res) => {
   res.json(await Buono.find().populate('client', 'firstName lastName').sort({ emessoIl: -1 }).limit(100));
 });
 
 // POST /api/sales — vendita: scarico scorte + incasso automatico in cassa.
 // codiceBuono opzionale: il buono copre fino al suo residuo, la differenza
 // entra in cassa col metodo scelto (se il buono copre tutto, cassa = 0).
-router.post('/', async (req, res) => {
-  const { righe, metodo, clientId, note, codiceBuono } = req.body || {};
+router.post('/', requirePower('vendita'), async (req, res) => {
+  const { righe, metodo, clientId, note, codiceBuono, cassiere } = req.body || {};
+  // Sulla cassa touch il cassiere è l'operatore identificato (token verificato)
+  const cass = opAttivo(req)?.nome || String(cassiere || '');
   if (!Array.isArray(righe) || !righe.length) return res.status(400).json({ message: 'Righe vendita obbligatorie' });
   try {
     // Validazione buono prima di toccare scorte/cassa
@@ -279,6 +287,7 @@ router.post('/', async (req, res) => {
           tipo: 'entrata', reparto, metodo: metodo || 'contanti',
           importoCent: daIncassareCent,
           nota: `Vendita n. ${numero}${buono ? ` (buono ${buono.codice}: -€${(buonoCent / 100).toFixed(2)})` : ''}`,
+          operatore: cass,
           automatico: true, collegamento: { tipo: 'sale' },
         });
       }
@@ -286,6 +295,7 @@ router.post('/', async (req, res) => {
         sale = await Sale.create({
           numero, righe, totaleCent, ivaCent, utileCent, metodo: metodo || 'contanti',
           client: clientId || undefined, note: note || '', cashMovement: mov?._id,
+          cassiere: cass,
           buonoUsato: buono ? { buono: buono._id, codice: buono.codice, importoCent: buonoCent } : undefined,
         });
         if (mov) { mov.collegamento!.rifId = sale._id; await mov.save(); }
@@ -303,7 +313,26 @@ router.post('/', async (req, res) => {
       if (buono.residuoCent <= 0) { buono.residuoCent = 0; buono.attivo = false; buono.esauritoIl = new Date(); }
       await buono.save();
     }
-    res.status(201).json({ ...sale.toObject(), buonoResiduoCent: buono ? buono.residuoCent : null });
+
+    // Card/pacchetti: servizio "CARD…"/"pacchetto" su cliente registrata → card attiva.
+    // Gli utilizzi compresi si ricavano dal nome/note ("CARD 8 PIEGHE MESE" → 8).
+    const cardsEmesse: any[] = [];
+    if (sale.client) {
+      for (const r of sale.righe) {
+        if (r.tipo !== 'servizio' || !r.rifId) continue;
+        const s = await Service.findById(r.rifId).lean();
+        if (!s || !/card|pacchett/i.test(s.nome)) continue;
+        const m = `${s.nome} ${s.descrizione || ''}`.match(/(\d+)\s*(pieghe|trattamenti|sedute|ingressi|utilizzi|volte)/i);
+        for (let n = 0; n < (r.quantita || 1); n++) {
+          cardsEmesse.push(await ClientCard.create({
+            client: sale.client, sale: sale._id, service: s._id,
+            nome: s.nome, trattamento: s.descrizione || s.nome,
+            totale: m ? Number(m[1]) : 1,
+          }));
+        }
+      }
+    }
+    res.status(201).json({ ...sale.toObject(), buonoResiduoCent: buono ? buono.residuoCent : null, cardsEmesse });
   } catch (e: any) {
     res.status(e.status || 500).json({ message: e.message });
   }
@@ -312,7 +341,7 @@ router.post('/', async (req, res) => {
 // POST /api/sales/:id/storno — storno interno: ripristina scorte e crea
 // movimento compensativo in cassa. NON annulla documenti fiscali emessi.
 // Idempotente: il flag stornata si imposta atomicamente una sola volta.
-router.post('/:id/storno', requireElevated, async (req, res) => {
+router.post('/:id/storno', requirePower('storno'), async (req, res) => {
   const { motivo } = req.body || {};
   try {
     const sale = await Sale.findOneAndUpdate(
@@ -330,6 +359,8 @@ router.post('/:id/storno', requireElevated, async (req, res) => {
         await Product.findByIdAndUpdate(r.rifId, { $inc: { giacenza: r.quantita } });
       }
     }
+    // Card emesse da questa vendita → disattivate
+    await ClientCard.updateMany({ sale: sale._id }, { $set: { attiva: false } });
     // Compensazione cassa (indice univoco su collegamento → mai doppia)
     const esiste = await CashMovement.findOne({ 'collegamento.tipo': 'storno', 'collegamento.rifId': sale._id });
     if (!esiste) {
@@ -355,7 +386,7 @@ router.post('/:id/storno', requireElevated, async (req, res) => {
 //  · modalita 'cassa' (default) → esce l'importo dalla cassa
 //  · modalita 'buono'          → niente uscita cassa, si emette un buono
 //    spendibile in negozio (anche solo in parte: il residuo resta sul buono)
-router.post('/:id/storno-riga', requireElevated, async (req, res) => {
+router.post('/:id/storno-riga', requirePower('reso_cambio'), async (req, res) => {
   const { indice, quantita, motivo, modalita } = req.body || {};
   try {
     const sale = await Sale.findById(req.params.id);
@@ -404,6 +435,79 @@ router.post('/:id/storno-riga', requireElevated, async (req, res) => {
   } catch (e: any) {
     res.status(e.status || 500).json({ message: e.message });
   }
+});
+
+// POST /api/sales/:id/reso-annulla — annulla il reso di UNA riga resa per
+// errore: la riga torna venduta, l'articolo esce di nuovo dalla giacenza e
+// spariscono l'uscita di cassa o il buono emesso dal reso.
+router.post('/:id/reso-annulla', requirePower('reso_cambio'), async (req, res) => {
+  const { indice } = req.body || {};
+  try {
+    const sale = await Sale.findById(req.params.id);
+    if (!sale) return res.status(404).json({ message: 'Vendita non trovata' });
+    const i = Number(indice);
+    const riga = sale.righe[i] as any;
+    if (!(i >= 0) || !riga) return res.status(400).json({ message: 'Riga non valida' });
+    if (!riga.stornata) return res.status(400).json({ message: 'La riga non risulta resa (reso parziale: correggere a mano)' });
+
+    const importoCent = riga.prezzoCent * riga.quantita;
+    // Prima i controlli che possono bloccare, poi le modifiche
+    const mov = await CashMovement.findOne({
+      'collegamento.tipo': 'storno', 'collegamento.rifId': sale._id,
+      tipo: 'uscita', automatico: true, importoCent,
+    }).sort({ data: -1 });
+    if (mov) {
+      const giornoMov = new Date(mov.data).toISOString().slice(0, 10);
+      if (await CashClosure.findOne({ giorno: giornoMov })) {
+        return res.status(409).json({ message: `La giornata ${giornoMov} del rimborso è già chiusa — riaprila (solo master) prima di annullare il reso` });
+      }
+    }
+    const buono = await Buono.findOne({ 'origine.sale': sale._id, importoCent });
+    if (buono && buono.residuoCent < buono.importoCent) {
+      return res.status(409).json({ message: `Il buono ${buono.codice} è già stato usato in parte — annullalo a mano` });
+    }
+
+    // Il rientro a stock del reso va tolto
+    if (riga.tipo === 'prodotto' && riga.rifId) {
+      await Product.findByIdAndUpdate(riga.rifId, { $inc: { giacenza: -riga.quantita } });
+    }
+    riga.stornata = false;
+
+    const attive = sale.righe.filter((r: any) => !r.stornata);
+    sale.totaleCent = attive.reduce((s: number, r: any) => s + r.prezzoCent * r.quantita, 0);
+    sale.ivaCent = attive.reduce((s: number, r: any) => { const t = r.prezzoCent * r.quantita; return s + (t - Math.round(t / 1.22)); }, 0);
+    sale.utileCent = attive.reduce((s: number, r: any) => s + (r.tipo === 'prodotto' ? (r.prezzoCent - (r.prezzoAcquistoCent || 0)) * r.quantita : 0), 0);
+    if (sale.stornata) { sale.stornata = false; sale.stornataIl = undefined; sale.motivoStorno = ''; }
+    await sale.save();
+
+    if (mov) await CashMovement.findByIdAndDelete(mov._id);
+    if (buono) await Buono.findByIdAndDelete(buono._id);
+    res.json(sale);
+  } catch (e: any) {
+    res.status(e.status || 500).json({ message: e.message });
+  }
+});
+
+// PATCH /api/sales/:id/metodo — corregge il metodo di incasso (es. contanti→pos).
+// Permesso "movimenti cassa"; vietato se la giornata della vendita è già chiusa.
+router.patch('/:id/metodo', requirePower('cassa_mov'), async (req, res) => {
+  const { metodo } = req.body || {};
+  if (!['contanti', 'pos', 'mypos', 'bonifico'].includes(metodo)) return res.status(400).json({ message: 'Metodo non valido' });
+  const sale = await Sale.findById(req.params.id);
+  if (!sale) return res.status(404).json({ message: 'Vendita non trovata' });
+  if (sale.stornata) return res.status(400).json({ message: 'Vendita stornata: metodo non modificabile' });
+  if (sale.metodo === metodo) return res.status(400).json({ message: 'Metodo già impostato' });
+  const giorno = new Date(sale.createdAt).toISOString().slice(0, 10);
+  if (await CashClosure.findOne({ giorno })) {
+    return res.status(409).json({ message: `La giornata del ${giorno} è già chiusa — riaprila (solo master) o correggi a mano` });
+  }
+  sale.metodo = metodo;
+  await sale.save();
+  // Il movimento automatico di incasso segue il metodo corretto
+  await CashMovement.updateMany(
+    { 'collegamento.rifId': sale._id, 'collegamento.tipo': { $in: ['sale', 'storno'] } },
+    { $set: { metodo } });
+  res.json(sale);
 });
 
 // PATCH /api/sales/:id/fiscale — associa riferimento documento RT emesso esternamente

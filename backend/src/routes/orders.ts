@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import Order from '../models/Order';
 import Product from '../models/Product';
-import { requireAuth, isElevated } from '../middleware/auth';
+import { requireAuth, isElevated, requirePower, opAttivo } from '../middleware/auth';
 
 const router = Router();
 router.use(requireAuth);
@@ -9,9 +9,12 @@ router.use(requireAuth);
 router.get('/', async (req, res) => {
   const q: any = {};
   if (req.query.stato) q.stato = req.query.stato;
-  const elev = await isElevated(req);
+  const op = opAttivo(req);
+  const elev = op
+    ? (op.permessi.includes('master') || op.permessi.includes('rubrica'))
+    : (req.headers['x-operator'] ? false : await isElevated(req));
   const ordini = await Order.find(q).populate('client', 'firstName lastName').sort({ numero: -1 }).limit(200);
-  // Contatti dell'acquirente coperti senza passkey (nome resta per il ritiro)
+  // Contatti dell'acquirente coperti senza autorizzazione (nome resta per il ritiro)
   res.json(elev ? ordini : ordini.map(o => {
     const x = o.toObject() as any;
     if (x.email) x.email = '•••@•••';
@@ -22,7 +25,7 @@ router.get('/', async (req, res) => {
 
 // POST /api/orders — ordine multiriga con scarico scorte atomico + compensazione.
 // NOTA: non crea incasso automatico — il pagamento si registra quando avviene.
-router.post('/', async (req, res) => {
+router.post('/', requirePower('magazzino'), async (req, res) => {
   const { righe, clientId, clienteLibero, email, telefono, consegna, indirizzo, note } = req.body || {};
   if (!Array.isArray(righe) || !righe.length) return res.status(400).json({ message: 'Righe obbligatorie' });
   const scaricate: any[] = [];
@@ -61,7 +64,7 @@ router.post('/', async (req, res) => {
 });
 
 // PATCH /api/orders/:id/stato — inserito→preparazione→consegnato / annullato
-router.patch('/:id/stato', async (req, res) => {
+router.patch('/:id/stato', requirePower('magazzino'), async (req, res) => {
   const { stato } = req.body || {};
   if (!['inserito', 'preparazione', 'consegnato', 'annullato'].includes(stato)) {
     return res.status(400).json({ message: 'Stato non valido' });
@@ -80,7 +83,7 @@ router.patch('/:id/stato', async (req, res) => {
 });
 
 // PATCH /api/orders/:id/pagato — segna incasso registrato (anti doppio incasso)
-router.patch('/:id/pagato', async (req, res) => {
+router.patch('/:id/pagato', requirePower('magazzino'), async (req, res) => {
   const order = await Order.findOneAndUpdate(
     { _id: req.params.id, pagato: false },
     { $set: { pagato: true } }, { new: true },

@@ -11,11 +11,11 @@ import Order from '../models/Order';
 import Supplier from '../models/Supplier';
 import SupplierInvoice from '../models/SupplierInvoice';
 import Consultation from '../models/Consultation';
-import { requireAuth, requireRole, requireElevated } from '../middleware/auth';
+import { requireAuth, requireRole } from '../middleware/auth';
 
 const router = Router();
 // Backup/ripristino riservato all'amministratore con passkey
-router.use(requireAuth, requireRole('admin'), requireElevated);
+router.use(requireAuth, requireRole('admin'));
 
 const COLLECTIONS: [string, any][] = [
   ['clients', Client], ['services', Service], ['operators', Operator],

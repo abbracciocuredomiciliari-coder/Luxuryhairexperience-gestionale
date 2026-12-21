@@ -1,14 +1,14 @@
 import { Router } from 'express';
 import Product from '../models/Product';
 import Order from '../models/Order';
-import { requireAuth, requireElevated } from '../middleware/auth';
+import { requireAuth, requirePower } from '../middleware/auth';
 
 const router = Router();
 router.use(requireAuth);
 // Consultazione articoli libera (serve per vendere); modifiche/scarichi solo con passkey
 router.use(['/:id', '/'], (req, res, next) => {
   if (req.method === 'GET') return next();
-  return requireElevated(req, res, next);
+  return requirePower('magazzino')(req, res, next);
 });
 
 router.get('/', async (req, res) => {
