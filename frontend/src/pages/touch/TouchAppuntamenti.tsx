@@ -45,7 +45,15 @@ export default function TouchAppuntamenti() {
   const from = vista === 'giorno' ? giorno : dstr(giorni[0]);
   const to = vista === 'giorno' ? giorno : dstr(giorni[6]);
 
-  const carica = () => api.get('/appointments', { params: { from, to } }).then(r => setAppuntamenti(r.data || [])).catch(() => {});
+  // Conteggi testata: appuntamenti di oggi + programmati futuri (totale / da completare)
+  const [oggiApps, setOggiApps] = useState<any[]>([]);
+  const [futuri, setFuturi] = useState<any[]>([]);
+  const carica = () => {
+    api.get('/appointments', { params: { from, to } }).then(r => setAppuntamenti(r.data || [])).catch(() => {});
+    api.get('/appointments/today').then(r => setOggiApps(r.data || [])).catch(() => {});
+    api.get('/appointments', { params: { from: dstr(new Date()), to: dstr(new Date(Date.now() + 90 * 86400000)) } })
+      .then(r => setFuturi(r.data || [])).catch(() => {});
+  };
   useEffect(() => { carica(); }, [from, to]);
   useEffect(() => {
     api.get('/operators/all').then(r => setOperatori(r.data || [])).catch(() => {});
@@ -149,6 +157,11 @@ export default function TouchAppuntamenti() {
     if (vista === 'giorno') { const d = new Date(giorno + 'T12:00:00'); d.setDate(d.getDate() + n); setGiorno(dstr(d)); }
     else { const d = new Date(weekStart); d.setDate(d.getDate() + n * 7); setWeekStart(d); }
   };
+  // Conteggi: "presi" = non annullati/no-show; "da completare" = prenotato/confermato
+  const attivi = (l: any[]) => l.filter(a => !['annullato', 'no_show'].includes(a.stato));
+  const daFare = (l: any[]) => l.filter(a => ['prenotato', 'confermato'].includes(a.stato));
+  const oggiT = attivi(oggiApps).length, oggiD = daFare(oggiApps).length;
+  const progT = attivi(futuri).length, progD = daFare(futuri).length;
 
   const block = (a: any) => {
     const ini = new Date(a.data), fin = new Date(a.fine);
@@ -167,6 +180,10 @@ export default function TouchAppuntamenti() {
             {vista === 'giorno'
               ? new Date(giorno + 'T12:00:00').toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' })
               : `${giorni[0].toLocaleDateString('it-IT', { day: 'numeric', month: 'long' })} — ${giorni[6].toLocaleDateString('it-IT', { day: 'numeric', month: 'long' })}`}
+          </div>
+          <div className="trow" style={{ gap: 8, marginTop: 5 }}>
+            <span className="tag-sage">Oggi: {oggiT} · {oggiD} da completare</span>
+            <span className="tag-wait">Programmati: {progT} · {progD} da completare</span>
           </div>
         </div>
         <div className="tagenda-nav">
