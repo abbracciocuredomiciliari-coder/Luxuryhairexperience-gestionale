@@ -91,6 +91,16 @@ export default function TouchAppuntamenti() {
       setSelCards(cs => cs.map(x => x._id === cd._id ? data : x).filter(x => x.attiva));
     } catch (e: any) { setErr(e?.response?.data?.message || 'Errore scalatura card'); }
   };
+
+  // Trattamenti extra fatti durante l'appuntamento (oltre quello prenotato)
+  const [extra, setExtra] = useState<any[]>([]);
+  useEffect(() => { setExtra([]); }, [sel?._id]);
+  const cambiaServizio = async (a: any, serviceId: string) => {
+    try {
+      const { data } = await api.patch(`/appointments/${a._id}`, { serviceId: serviceId || null });
+      setSel(data); carica();
+    } catch (e: any) { setErr(e?.response?.data?.message || 'Errore cambio servizio'); }
+  };
   const sovra = (a: any) => a.operator && appuntamenti.some(b =>
     b._id !== a._id && !['annullato', 'no_show'].includes(b.stato) &&
     String(b.operator?._id || b.operator) === String(a.operator?._id || a.operator) &&
@@ -159,11 +169,16 @@ export default function TouchAppuntamenti() {
     try { await api.delete(`/appointments/${a._id}`); setSel(null); carica(); }
     catch (e: any) { setErr(e?.response?.data?.message || 'Errore eliminazione'); }
   };
-  // Contenuto appuntamento → carrello Vendite touch (bozza, una sola volta)
+  // Contenuto appuntamento → carrello Vendite touch (bozza, una sola volta).
+  // Porta in cassa il servizio prenotato + i trattamenti extra fatti.
   const passaAlPagamento = (a: any) => {
+    const opNome = a.operator?.nome || '';
+    const righe = [
+      { tipo: 'appuntamento', rifId: a._id, descrizione: a.service?.nome || a.note || 'Prestazione', reparto: a.service?.reparto || 'parrucchiere', quantita: 1, prezzoCent: Math.round((a.prezzo ?? a.service?.prezzo ?? 0) * 100), operatore: opNome },
+      ...extra.map(s => ({ tipo: 'servizio', rifId: s._id, descrizione: s.nome, reparto: s.reparto || 'parrucchiere', quantita: 1, prezzoCent: Math.round((s.prezzo || 0) * 100), operatore: opNome })),
+    ];
     sessionStorage.setItem('lux_touch_cart', JSON.stringify({
-      appointmentId: a._id, clientId: a.client?._id || a.client,
-      righe: [{ tipo: 'appuntamento', rifId: a._id, descrizione: a.service?.nome || a.note || 'Prestazione', reparto: a.service?.reparto || 'parrucchiere', quantita: 1, prezzoCent: Math.round((a.prezzo || 0) * 100), operatore: a.operator?.nome || '' }],
+      appointmentId: a._id, clientId: a.client?._id || a.client, righe,
     }));
     setSel(null); nav('/gestionale/touch/vendite');
   };
@@ -307,6 +322,37 @@ export default function TouchAppuntamenti() {
                     <button className="tbtn sm" onClick={() => scalaCard(cd)}>Scala 1 utilizzo</button>
                   </span>
                 ))}
+              </div>
+            )}
+
+            {/* Trattamenti fatti → tutto quello che passa in cassa */}
+            {!['completato', 'annullato', 'no_show'].includes(sel.stato) && (
+              <div style={{ border: '1px dashed var(--line)', borderRadius: 10, padding: '8px 10px', margin: '8px 0' }}>
+                <div className="muted small" style={{ marginBottom: 6 }}>In cassa porto:</div>
+                <div className="row wrap" style={{ gap: 6 }}>
+                  <span className="tag-sage">{sel.service?.nome || 'Prestazione'} · €{(sel.prezzo ?? sel.service?.prezzo ?? 0).toFixed(2)}</span>
+                  {extra.map((x, xi) => (
+                    <span key={xi} className="tag" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                      ＋ {x.nome} · €{(x.prezzo || 0).toFixed(2)}
+                      <button className="linkbtn" onClick={() => setExtra(extra.filter((_, j) => j !== xi))}>✕</button>
+                    </span>
+                  ))}
+                </div>
+                <div className="row wrap" style={{ gap: 6, marginTop: 8 }}>
+                  <select className="tselect sm" disabled={!can('appuntamenti')} value=""
+                    onChange={e => { if (e.target.value) cambiaServizio(sel, e.target.value); }}>
+                    <option value="">cambia servizio prenotato…</option>
+                    {servizi.filter((s: any) => s.attivo && s._id !== sel.service?._id).map((s: any) => <option key={s._id} value={s._id}>{s.nome} · €{s.prezzo}</option>)}
+                  </select>
+                  <select className="tselect sm" value="" onChange={e => {
+                    const s = servizi.find((x: any) => x._id === e.target.value);
+                    if (s) setExtra([...extra, s]);
+                  }}>
+                    <option value="">＋ altro trattamento fatto…</option>
+                    {servizi.filter((s: any) => s.attivo && s._id !== sel.service?._id && !extra.some((x: any) => x._id === s._id))
+                      .map((s: any) => <option key={s._id} value={s._id}>{s.nome} · €{s.prezzo}</option>)}
+                  </select>
+                </div>
               </div>
             )}
 
