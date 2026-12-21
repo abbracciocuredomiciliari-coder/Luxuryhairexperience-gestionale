@@ -778,6 +778,7 @@ body.listening .chat-mini-avatar{box-shadow:0 0 0 5px rgba(213,186,125,.27);anim
 .tpay-btn.cash{background:var(--forest);color:#fff}
 .tpay-btn.pos{background:var(--green);color:#fff}
 .tpay-btn.wide{grid-column:1/-1;width:100%;margin-top:8px}
+.tpay-btn.mini{min-height:42px;font-size:14px;font-weight:800;border-radius:12px;background:#fff;color:var(--forest);border:2px solid var(--sage)}
 .tpay-display{font-size:17px;margin:6px 0}
 .tpay-resto{font-size:16px;color:var(--sage-text);font-weight:700}
 .tpay-resto.big{font-size:24px}

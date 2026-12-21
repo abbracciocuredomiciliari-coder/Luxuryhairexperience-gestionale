@@ -34,7 +34,9 @@ export default function TouchVendite() {
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   // Pannelli
-  const [pay, setPay] = useState<'' | 'contanti' | 'pos'>('');
+  const [pay, setPay] = useState<'' | 'contanti' | 'pos' | 'extra'>('');
+  const [payExtra, setPayExtra] = useState<'' | 'mano' | 'solo'>('');
+  const [payM, setPayM] = useState('contanti');
   const [ricevuto, setRicevuto] = useState('');
   const [esito, setEsito] = useState<any | null>(null);
   const [prezzoDa, setPrezzoDa] = useState<any | null>(null);   // servizio "da X" → chiedi importo
@@ -185,7 +187,7 @@ export default function TouchVendite() {
   const daIncassare = totale - buonoCopre;
 
   // ── INCASSA: Contanti / POS → vendita + scontrino in coda RT ──
-  const incassa = async (metodo: 'contanti' | 'pos', battutaMano = false) => {
+  const incassa = async (metodo: string, battutaMano = false, noRT = false) => {
     setErr('');
     if (!righe.length) return setErr('Carrello vuoto');
     const servSenzaOp = righe.some(r => (r.reparto === 'parrucchiere' || r.tipo === 'appuntamento') && !(r.operatore || vendOp));
@@ -198,12 +200,15 @@ export default function TouchVendite() {
       if (battutaMano) {
         await api.patch(`/sales/${v._id}/fiscale`, { stato: 'manuale' }).catch(() => {});
         rtMsg = 'marcata "⌨ a mano" — scontrino già battuto';
+      } else if (noRT) {
+        rtMsg = 'registrata senza scontrino — resta "da battere"';
       } else if (can('rt_emetti')) {
         try { await api.post('/printer/enqueue', { saleId: v._id }); rtMsg = 'scontrino in coda alla RT 🧾 (autorizzala dal ponte)'; }
         catch { rtMsg = '⚠️ vendita registrata ma scontrino NON accodato — controlla il ponte'; }
       } else rtMsg = 'registrata senza RT (permesso emissione mancante) — da battere';
       const cardNonAss = righeFin.some(r => /card|pacchett/i.test(r.descrizione || '')) && !clientId;
       setEsito({ v, rtMsg, cardNonAss, cards: v.cardsEmesse || [], resto: metodo === 'contanti' ? Math.max(0, cent(ricevuto) - daIncassare) : 0 });
+      setPay(''); setPayExtra('');
       setRighe([]); setNota(''); setClienteNome(''); setClientId(''); setBuonoCod(''); setBuonoInfo(null);
       setRicevuto(''); setPay(''); setScPerc('');
       sessionStorage.removeItem('lux_touch_draft');
@@ -422,16 +427,17 @@ export default function TouchVendite() {
           <button className="tpay-btn cash" disabled={!righe.length || busy} onClick={() => { setRicevuto(''); setErr(''); setPay('contanti'); }}>CONTANTI</button>
           <button className="tpay-btn pos" disabled={!righe.length || busy} onClick={() => { setErr(''); setPay('pos'); }}>POS</button>
         </div>
-        <button className="linkbtn" disabled={!righe.length || busy} onClick={() => incassa('contanti', true)}>
-          🧾 già battuto a mano sulla RT — registra senza stampare
-        </button>
+        <div className="tpay" style={{ marginTop: 8 }}>
+          <button className="tpay-btn mini" disabled={!righe.length || busy} onClick={() => { setErr(''); setPayExtra('solo'); setPayM('contanti'); setPay('extra'); }}>🧾 Registra solo</button>
+          <button className="tpay-btn mini" disabled={!righe.length || busy} onClick={() => { setErr(''); setPayExtra('mano'); setPayM('contanti'); setPay('extra'); }}>⌨ Tastierino RT</button>
+        </div>
       </aside>
 
       {/* ── Modale pagamento CONTANTI con resto ── */}
       {pay && (
         <div className="pk-overlay" onClick={() => setPay('')}>
           <div className="tmodal" onClick={e => e.stopPropagation()}>
-            <h3>{pay === 'contanti' ? '💶 Incasso contanti' : '💳 Incasso POS'}</h3>
+            <h3>{pay === 'contanti' ? '💶 Incasso contanti' : pay === 'pos' ? '💳 Incasso POS' : payExtra === 'mano' ? '⌨ Tastierino RT — già battuto a mano' : '🧾 Registra solo — niente scontrino'}</h3>
             <div className="ttotal" style={{ margin: '8px 0' }}><span>DA PAGARE</span><b>{euro(daIncassare)}</b></div>
             {pay === 'contanti' ? (
               <>
@@ -451,10 +457,21 @@ export default function TouchVendite() {
                   ✓ INCASSA {euro(daIncassare)} — scontrino in coda RT
                 </button>
               </>
-            ) : (
+            ) : pay === 'pos' ? (
               <button className="tpay-btn pos wide" disabled={busy} onClick={() => incassa('pos')}>
                 ✓ INCASSA {euro(daIncassare)} su POS — scontrino in coda RT
               </button>
+            ) : (
+              <>
+                <div className="seg big" style={{ margin: '10px 0' }}>
+                  {['contanti', 'pos', 'mypos', 'bonifico'].map(m => (
+                    <button key={m} className={payM === m ? 'on' : ''} onClick={() => setPayM(m)} style={{ textTransform: 'capitalize' }}>{m}</button>
+                  ))}
+                </div>
+                <button className="tpay-btn pos wide" disabled={busy} onClick={() => incassa(payM, payExtra === 'mano', payExtra === 'solo')}>
+                  ✓ REGISTRA {euro(daIncassare)}{payExtra === 'mano' ? ' — battuta a mano' : ' — senza scontrino'}
+                </button>
+              </>
             )}
             <button className="linkbtn" style={{ marginTop: 10 }} onClick={() => setPay('')}>Annulla</button>
           </div>
