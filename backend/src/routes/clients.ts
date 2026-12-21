@@ -28,11 +28,17 @@ const maskContatti = (c: any, vede: boolean) => {
   return o;
 };
 export const contattiOk = async (req: any, c?: any) => {
-  if (await isElevated(req)) return true;
   const op = opAttivo(req);
-  if (!op) return false;
-  if (op.permessi.includes('master') || op.permessi.includes('rubrica')) return true;
-  return propria(c, op);
+  if (op) {
+    // Operatore identificato: valgono i SUOI permessi — la passkey sbloccata
+    // sulla postazione non scavalca mai rubrica/master.
+    if (op.permessi.includes('master') || op.permessi.includes('rubrica')) return true;
+    return propria(c, op);
+  }
+  // Token operatore presente ma scaduto/non valido → contatti coperti,
+  // niente ricaduta sull'elevazione passkey.
+  if (req.headers['x-operator']) return false;
+  return isElevated(req);
 };
 
 // GET /api/clients?q= — ricerca cartelle clienti

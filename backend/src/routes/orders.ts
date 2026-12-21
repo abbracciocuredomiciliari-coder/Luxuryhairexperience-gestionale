@@ -10,7 +10,9 @@ router.get('/', async (req, res) => {
   const q: any = {};
   if (req.query.stato) q.stato = req.query.stato;
   const op = opAttivo(req);
-  const elev = await isElevated(req) || (op && (op.permessi.includes('master') || op.permessi.includes('rubrica')));
+  const elev = op
+    ? (op.permessi.includes('master') || op.permessi.includes('rubrica'))
+    : (req.headers['x-operator'] ? false : await isElevated(req));
   const ordini = await Order.find(q).populate('client', 'firstName lastName').sort({ numero: -1 }).limit(200);
   // Contatti dell'acquirente coperti senza autorizzazione (nome resta per il ritiro)
   res.json(elev ? ordini : ordini.map(o => {

@@ -20,9 +20,12 @@ const POPULATE = [
 // Contatti coperti di default. Visibili: passkey stealth, operatore master o
 // 'rubrica', oppure cliente PROPRIA dell'operatore (operatoreOrigine/acquisitaDa).
 const maschera = async (req: any, docs: any) => {
-  if (await isElevated(req)) return docs;
   const op = opAttivo(req);
-  const rubrica = !!op && (op.permessi.includes('master') || op.permessi.includes('rubrica'));
+  // Operatore identificato → valgono i suoi permessi; la passkey sbloccata
+  // sulla postazione non scavalca. Elevazione solo senza operatore (admin).
+  const rubrica = op
+    ? (op.permessi.includes('master') || op.permessi.includes('rubrica'))
+    : (!req.headers['x-operator'] && await isElevated(req));
   const uno = !Array.isArray(docs);
   const arr = (uno ? [docs] : docs).map((d: any) => {
     const o = d?.toObject ? d.toObject() : d;
