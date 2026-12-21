@@ -232,7 +232,7 @@ export default function Agenda() {
                   <select value={nuovoCli.origine === 'operatore' ? nuovoCli.operatoreOrigine : 'salone'}
                     onChange={e => setNuovoCli({ ...nuovoCli, origine: e.target.value === 'salone' ? 'salone' : 'operatore', operatoreOrigine: e.target.value === 'salone' ? '' : e.target.value })}>
                     <option value="salone">Nuova del salone</option>
-                    {operatori.filter(o => o.attivo).map(o => <option key={o._id} value={o._id}>Cliente di {o.nome}</option>)}
+                    {operatori.filter(o => o.attivo && !(o.permessi || []).includes('master')).map(o => <option key={o._id} value={o._id}>Cliente di {o.nome}</option>)}
                   </select>
                   <button type="button" className="btn sm" onClick={creaCliente} disabled={!nuovoCli.firstName.trim()}>Crea e seleziona</button>
                 </div>

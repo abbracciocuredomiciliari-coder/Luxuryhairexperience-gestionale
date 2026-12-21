@@ -496,7 +496,7 @@ export default function Vendite() {
           <div className="row" style={{ gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>
             <select value={libOp} onChange={e => setLibOp(e.target.value)} style={{ flex: 1, minWidth: 160 }}>
               <option value="">👩‍💼 Chi l'ha eseguito? (facoltativo)</option>
-              {operatori.map((o: any) => <option key={o._id} value={o.nome}>{o.nome}</option>)}
+              {operatori.filter((o: any) => !(o.permessi || []).includes('master')).map((o: any) => <option key={o._id} value={o.nome}>{o.nome}</option>)}
             </select>
             <label className="checkrow" style={{ color: '#e8e4d8' }}>
               <input type="checkbox" checked={libProd} onChange={e => setLibProd(e.target.checked)} /> È un prodotto
@@ -866,7 +866,7 @@ export default function Vendite() {
                       style={!vendOp ? { borderColor: '#c0392b', outline: '2px solid #c0392b66' } : undefined}
                       title="Obbligatorio: chi ha eseguito la prestazione (va nel report operatori)">
                       <option value="">👩‍💼 Operatore *</option>
-                      {operatori.map((o: any) => <option key={o._id} value={o.nome}>{o.nome}</option>)}
+                      {operatori.filter((o: any) => !(o.permessi || []).includes('master')).map((o: any) => <option key={o._id} value={o.nome}>{o.nome}</option>)}
                     </select>
                   )}
                   <select value={metodo} onChange={e => setMetodo(e.target.value)}>{METODI.map(m => <option key={m}>{m}</option>)}</select>
