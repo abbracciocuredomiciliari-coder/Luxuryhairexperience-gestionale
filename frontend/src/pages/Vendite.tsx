@@ -102,6 +102,7 @@ export default function Vendite() {
   const [posGruppo, setPosGruppo] = useState('donna'); // macro-categoria parrucchiere
   const [padOpen, setPadOpen] = useState(false);       // tastierino cassa libera
   const [scanOpen, setScanOpen] = useState(false);     // campo ricerca/scansione articolo
+  const [prodRes, setProdRes] = useState<any[]>([]);   // risultati ricerca articolo per nome
   const [showStorico, setShowStorico] = useState(false); // storico vendite nascosto dietro il menu
   const [jobs, setJobs] = useState<any[]>([]);           // coda scontrini fiscali RT
 
@@ -130,7 +131,7 @@ export default function Vendite() {
       setForm(true);
       setPosTab('prodotti');
       apriSel('prodotto', p);
-      setScan('');
+      setScan(''); setProdRes([]);
     } catch {
       // Non è un articolo → prova come codice buono negozio (LUX-BUONO-…)
       try {
@@ -150,7 +151,13 @@ export default function Vendite() {
           } catch { setScanMsg(`Codice cortesia ${code} non trovato`); }
           return;
         }
-        setScanMsg(`Codice ${code} non trovato in boutique`);
+        // Ultima possibilità: non è un codice ma un nome → ricerca tra gli articoli
+        const q = code.toLowerCase();
+        const trov = prodotti.filter((p: any) => p.nome.toLowerCase().includes(q) || (p.codiceBarra || '').toLowerCase() === q);
+        if (trov.length) {
+          setProdRes(trov); setScan('');
+          setScanMsg(`${trov.length} articol${trov.length === 1 ? 'o' : 'i'} trovati — tocca quello giusto`);
+        } else setScanMsg(`Codice ${code} non trovato in boutique`);
       }
     }
   };
@@ -342,7 +349,34 @@ export default function Vendite() {
   const [buonoMail, setBuonoMail] = useState('');
   const [buonoMailInvio, setBuonoMailInvio] = useState(false);
   const [cambio, setCambio] = useState<any | null>(null); // step 2: articoli nuovi da sparare
-  const chiudiReso = () => { setResoV(null); setResoQ({}); setCambio(null); };
+  const [resoScan, setResoScan] = useState('');       // scansione articolo reso → evidenzia la riga
+  const [resoHl, setResoHl] = useState(-1);           // indice riga evidenziata
+  const [resoScanMsg, setResoScanMsg] = useState('');
+  const chiudiReso = () => { setResoV(null); setResoQ({}); setCambio(null); setResoScan(''); setResoHl(-1); setResoScanMsg(''); };
+
+  // Nella finestra reso la pistola trova la riga venduta: barcode di boutique
+  // oppure pezzo di nome — la riga si evidenzia e si scrolla a vista.
+  const resoScanGo = async () => {
+    const code = resoScan.trim().replace(/['’‘`]/g, '-');
+    if (!code || !resoV) return;
+    setResoScanMsg('');
+    let idx = -1;
+    try {
+      const { data: p } = await api.get(`/products/barcode/${code}`);
+      idx = resoV.righe.findIndex((r: any) => r.rifId === p._id && !r.stornata);
+      if (idx < 0) setResoScanMsg(`"${p.nome}" non è in questa vendita`);
+    } catch {
+      const q = code.toLowerCase();
+      idx = resoV.righe.findIndex((r: any) => !r.stornata && String(r.descrizione || '').toLowerCase().includes(q));
+      if (idx < 0) setResoScanMsg(`Nessuna riga venduta corrisponde a "${code}"`);
+    }
+    if (idx >= 0) {
+      setResoHl(idx); setResoScan('');
+      setResoScanMsg(`→ ${resoV.righe[idx].descrizione} — scegli Rimborso, Buono o Cambio`);
+      requestAnimationFrame(() => document.getElementById(`reso-row-${idx}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }));
+      setTimeout(() => setResoHl(-1), 6000);
+    }
+  };
 
   // Pistola: spari l'articolo reso → trova la vendita che lo contiene →
   // si apre direttamente la finestra reso/cambio (o la lista se è in più vendite)
@@ -426,18 +460,27 @@ export default function Vendite() {
     } catch (e: any) { setErr(e?.response?.data?.message || 'Errore reso'); }
   };
 
-  // Cambio: sparo del nuovo articolo che prende il posto del reso
+  // Cambio: sparo del nuovo articolo che prende il posto del reso —
+  // barcode esatto oppure ricerca per nome con lista risultati da toccare
+  const addCambioRiga = (p: any) => {
+    const i = cambio.righe.findIndex((x: any) => x.rifId === p._id);
+    const righe = i >= 0
+      ? cambio.righe.map((x: any, j: number) => j === i ? { ...x, quantita: x.quantita + 1 } : x)
+      : [...cambio.righe, { tipo: 'prodotto', rifId: p._id, descrizione: p.nome, reparto: 'abbigliamento', quantita: 1, prezzoCent: p.prezzoCent, prezzoListino: p.prezzoCent, scontoPerc: 0, prezzoAcquistoCent: p.prezzoAcquistoCent || 0 }];
+    setCambio({ ...cambio, righe, scan: '', cercaRes: [], scanMsg: `${p.nome} — ${euro(p.prezzoCent)} · disp. ${p.giacenza}` });
+  };
   const cambioScan = async () => {
-    const code = (cambio?.scan || '').trim();
+    const code = (cambio?.scan || '').trim().replace(/['’‘`]/g, '-');
     if (!code) return;
     try {
       const { data: p } = await api.get(`/products/barcode/${code}`);
-      const i = cambio.righe.findIndex((x: any) => x.rifId === p._id);
-      const righe = i >= 0
-        ? cambio.righe.map((x: any, j: number) => j === i ? { ...x, quantita: x.quantita + 1 } : x)
-        : [...cambio.righe, { tipo: 'prodotto', rifId: p._id, descrizione: p.nome, reparto: 'abbigliamento', quantita: 1, prezzoCent: p.prezzoCent, prezzoListino: p.prezzoCent, scontoPerc: 0, prezzoAcquistoCent: p.prezzoAcquistoCent || 0 }];
-      setCambio({ ...cambio, righe, scan: '', scanMsg: `${p.nome} — ${euro(p.prezzoCent)} · disp. ${p.giacenza}` });
-    } catch { setCambio({ ...cambio, scanMsg: `Codice ${code} non trovato in boutique` }); }
+      addCambioRiga(p);
+    } catch {
+      const q = code.toLowerCase();
+      const trov = prodotti.filter((p: any) => p.nome.toLowerCase().includes(q) || (p.codiceBarra || '').toLowerCase() === q);
+      if (trov.length) setCambio({ ...cambio, cercaRes: trov, scanMsg: `${trov.length} articol${trov.length === 1 ? 'o' : 'i'} trovati — tocca quello giusto` });
+      else setCambio({ ...cambio, cercaRes: [], scanMsg: `Codice ${code} non trovato in boutique` });
+    }
   };
   const cambioTot = cambio?.righe.reduce((s: number, r: any) => s + r.prezzoCent * r.quantita, 0) || 0;
   const cambioDiff = cambioTot - (cambio?.buono?.residuoCent || 0);
@@ -768,16 +811,31 @@ export default function Vendite() {
 
           {posTab === 'prodotti' && (
             <>
-              {!scanOpen && <button className="btn alt" style={{ marginBottom: 10 }} onClick={() => setScanOpen(true)}>🔫 SCANSIONA / DIGITA CODICE ARTICOLO</button>}
+              {!scanOpen && <button className="btn alt" style={{ marginBottom: 10 }} onClick={() => setScanOpen(true)}>🔫 SCANSIONA / CERCA ARTICOLO</button>}
               {scanOpen && (
+                <>
                 <div className="row mb wrap" style={{ gap: 10, alignItems: 'center' }}>
-                  <input placeholder="Scrivi il codice o spara con la pistola + Invio" value={scan}
-                    onChange={e => setScan(e.target.value)} onKeyDown={e => e.key === 'Enter' && scansione()}
+                  <input placeholder="Spara il codice o scrivi il nome + Invio" value={scan}
+                    onChange={e => { setScan(e.target.value); if (prodRes.length) setProdRes([]); }}
+                    onKeyDown={e => e.key === 'Enter' && scansione()}
                     autoFocus style={{ flex: 1, minWidth: 260, fontSize: '1.3rem', padding: '14px 16px', borderRadius: 12 }} />
                   <button className="btn" style={{ fontSize: '1.15rem', padding: '14px 24px', borderRadius: 12 }} onClick={scansione} disabled={!scan.trim()}>Cerca articolo</button>
-                  <button className="linkbtn" style={{ fontSize: '1.1rem' }} onClick={() => { setScanOpen(false); setScan(''); }}>Chiudi</button>
+                  <button className="linkbtn" style={{ fontSize: '1.1rem' }} onClick={() => { setScanOpen(false); setScan(''); setProdRes([]); }}>Chiudi</button>
                   {scanMsg && <span className="muted small">{scanMsg}</span>}
                 </div>
+                {prodRes.length > 0 && (
+                  <div className="mb" style={{ border: '1px solid var(--line)', borderRadius: 12, overflow: 'hidden', maxWidth: 640 }}>
+                    {prodRes.map((p: any) => (
+                      <div key={p._id} className="row between" style={{ padding: '11px 16px', borderBottom: '1px solid var(--line)', cursor: 'pointer' }}
+                        onClick={() => { apriSel('prodotto', p); setProdRes([]); }}>
+                        <div><b>{p.nome}</b>
+                          <div className="muted small">{p.codiceBarra || 'senza codice'} · disp. {p.giacenza}{p.giacenza <= 0 ? ' ⚠' : ''}</div></div>
+                        <b>{euro(p.prezzoCent)}</b>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                </>
               )}
               {!padOpen && <button className="btn alt" style={{ marginBottom: 10 }} onClick={() => setPadOpen(true)}>⌨ CASSA LIBERA — tastierino RT</button>}
               {padOpen && renderPad()}
@@ -980,10 +1038,20 @@ export default function Vendite() {
 
           {!cambio ? (<>
             <p className="muted small">Scegli quale articolo torna indietro: <b>rientra in giacenza</b> subito, poi decidi come rimborsare il cliente. Le altre righe dello scontrino restano valide.</p>
+            <div className="row mb wrap" style={{ gap: 8, alignItems: 'center' }}>
+              <span style={{ fontSize: '1.2rem' }}>🔫</span>
+              <input autoFocus placeholder="Spara l'articolo reso o scrivi il nome + Invio"
+                value={resoScan} onChange={e => setResoScan(e.target.value)}
+                onKeyDown={e => e.key === 'Enter' && resoScanGo()}
+                style={{ flex: 1, minWidth: 230, fontSize: '1.05rem', padding: '10px 12px', borderRadius: 10 }} />
+              <button className="btn alt sm" onClick={resoScanGo} disabled={!resoScan.trim()}>Trova riga</button>
+              {resoScanMsg && <span className="muted small">{resoScanMsg}</span>}
+            </div>
             <table className="tbl">
               <thead><tr><th>Articolo</th><th className="r">Qtà venduta</th><th className="r">Prezzo</th><th className="r">Da rendere</th><th className="r" colSpan={3}>Il cliente sceglie…</th></tr></thead>
               <tbody>{resoV.righe.map((r: any, i: number) => (
-                <tr key={i} style={r.stornata ? { opacity: .5 } : undefined}>
+                <tr key={i} id={`reso-row-${i}`}
+                  style={{ ...(r.stornata ? { opacity: .5 } : {}), ...(resoHl === i ? { background: '#f7e8a8', outline: '2px solid #c9a227', outlineOffset: -2 } : {}) }}>
                   <td>{r.descrizione} {r.tipo !== 'prodotto' && <small className="muted">({r.tipo} — niente magazzino)</small>}</td>
                   <td className="r">{r.quantita}</td>
                   <td className="r">{euro(r.prezzoCent * r.quantita)}</td>
@@ -1015,15 +1083,27 @@ export default function Vendite() {
                 <b style={{ fontSize: 22 }}>{euro(cambio.buono.residuoCent)}</b></div>
               <div style={{ fontSize: 12, opacity: .85 }}>codice {cambio.buono.codice}<br />{cambio.buono.origine?.descrizione}</div>
             </div>
-            <p className="muted small mt">🔫 <b>Spara il nuovo articolo</b> (o digita il codice + Invio). Puoi aggiungere anche più articoli in cambio.</p>
+            <p className="muted small mt">🔫 <b>Spara il nuovo articolo</b> o scrivi il nome + Invio. Puoi aggiungere anche più articoli in cambio.</p>
             <div className="row mb wrap" style={{ gap: 10 }}>
-              <input autoFocus placeholder="Codice articolo…" value={cambio.scan}
-                onChange={e => setCambio({ ...cambio, scan: e.target.value })}
+              <input autoFocus placeholder="Codice o nome articolo…" value={cambio.scan}
+                onChange={e => setCambio({ ...cambio, scan: e.target.value, cercaRes: e.target.value ? cambio.cercaRes : [] })}
                 onKeyDown={e => e.key === 'Enter' && cambioScan()}
                 style={{ flex: 1, minWidth: 240, fontSize: '1.2rem', padding: '12px 14px', borderRadius: 10 }} />
               <button className="btn" onClick={cambioScan}>Aggiungi</button>
             </div>
             {cambio.scanMsg && <p className="muted small">{cambio.scanMsg}</p>}
+            {cambio.cercaRes?.length > 0 && (
+              <div className="mb" style={{ border: '1px solid var(--line)', borderRadius: 12, overflow: 'hidden' }}>
+                {cambio.cercaRes.map((p: any) => (
+                  <div key={p._id} className="row between" style={{ padding: '11px 16px', borderBottom: '1px solid var(--line)', cursor: 'pointer' }}
+                    onClick={() => addCambioRiga(p)}>
+                    <div><b>{p.nome}</b>
+                      <div className="muted small">{p.codiceBarra || 'senza codice'} · disp. {p.giacenza}{p.giacenza <= 0 ? ' ⚠' : ''}</div></div>
+                    <b>{euro(p.prezzoCent)}</b>
+                  </div>
+                ))}
+              </div>
+            )}
             {cambio.righe.length > 0 && (
               <table className="tbl mb">
                 <thead><tr><th>Nuovo articolo</th><th className="r">Qtà</th><th className="r">Prezzo</th><th className="r">Totale</th><th /></tr></thead>
