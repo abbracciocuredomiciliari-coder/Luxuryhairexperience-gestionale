@@ -31,6 +31,7 @@ export default function TouchVendite() {
   const [buonoCod, setBuonoCod] = useState('');
   const [buonoInfo, setBuonoInfo] = useState<any | null>(null);
   const [scPerc, setScPerc] = useState('');
+  const [scAppl, setScAppl] = useState(0);   // % sconto attualmente applicata al carrello
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   // Pannelli
@@ -127,7 +128,11 @@ export default function TouchVendite() {
         setClienteNome(bozza.clienteNome || ''); sessionStorage.removeItem('lux_touch_cart');
       } else {
         const draft = JSON.parse(sessionStorage.getItem('lux_touch_draft') || 'null');
-        if (draft?.righe?.length) { setRighe(draft.righe); setClientId(draft.clientId || ''); setClienteNome(draft.clienteNome || ''); }
+        if (draft?.righe?.length) {
+          setRighe(draft.righe); setClientId(draft.clientId || ''); setClienteNome(draft.clienteNome || '');
+          const sc = draft.righe[0]?.scontoPerc || 0;
+          if (sc && draft.righe.every((r: any) => (r.scontoPerc || 0) === sc)) { setScAppl(sc); setScPerc(String(sc)); }
+        }
       }
     } catch { /* ignore */ }
   }, []);
@@ -152,7 +157,9 @@ export default function TouchVendite() {
   // carrello; nome/codice non-barcode → mini-lista qui sotto (boutRes).
 
   // ── Carrello ──
-  const aggiungi = (riga: any) => {
+  const aggiungi = (riga0: any) => {
+    // Se lo sconto globale è attivo vale anche per le righe aggiunte dopo
+    const riga = scAppl ? { ...riga0, prezzoListino: riga0.prezzoListino || riga0.prezzoCent, scontoPerc: scAppl, prezzoCent: Math.round((riga0.prezzoListino || riga0.prezzoCent) * (100 - scAppl) / 100) } : riga0;
     const i = riga.rifId ? righe.findIndex(r => r.rifId === riga.rifId && r.prezzoCent === riga.prezzoCent) : -1;
     if (i >= 0) setRighe(righe.map((x, j) => j === i ? { ...x, quantita: x.quantita + 1 } : x));
     else setRighe([...righe, riga]);
@@ -169,9 +176,14 @@ export default function TouchVendite() {
   const setQty = (i: number, d: number) => setRighe(righe.map((x, j) => j === i ? { ...x, quantita: Math.max(1, x.quantita + d) } : x));
   const togli = (i: number) => setRighe(righe.filter((_, j) => j !== i));
   const totale = righe.reduce((s, r) => s + r.prezzoCent * r.quantita, 0);
+  // Sconto % su tutto: la base è sempre prezzoListino; per le righe che non
+  // ce l'hanno (es. passate dall'agenda) lo ricava dal prezzo, così cambiare
+  // la % non sconta due volte sul prezzo già ribassato.
+  const baseRiga = (r: any) => r.prezzoListino || (r.scontoPerc ? Math.round(r.prezzoCent * 100 / (100 - Math.min(90, r.scontoPerc))) : r.prezzoCent);
   const applicaSconto = () => {
     const p = Math.min(90, Math.max(0, Number(scPerc) || 0));
-    setRighe(righe.map(r => ({ ...r, scontoPerc: p, prezzoCent: Math.round((r.prezzoListino || r.prezzoCent) * (100 - p) / 100) })));
+    setScAppl(p); setScPerc(p ? String(p) : '');
+    setRighe(prev => prev.map(r => { const b = baseRiga(r); return { ...r, prezzoListino: b, scontoPerc: p, prezzoCent: Math.round(b * (100 - p) / 100) }; }));
   };
 
   // ── Tastierino cassa libera (stile RT) ──
@@ -254,7 +266,7 @@ export default function TouchVendite() {
       setEsito({ v, rtMsg, cardNonAss, cards: v.cardsEmesse || [], resto: metodo === 'contanti' ? Math.max(0, cent(ricevuto) - daIncassare) : 0 });
       setPay(''); setPayExtra('');
       setRighe([]); setNota(''); setClienteNome(''); setClientId(''); setBuonoCod(''); setBuonoInfo(null);
-      setRicevuto(''); setPay(''); setScPerc('');
+      setRicevuto(''); setPay(''); setScPerc(''); setScAppl(0);
       sessionStorage.removeItem('lux_touch_draft');
     } catch (e: any) { setErr(e?.response?.data?.message || 'Errore vendita'); }
     finally { setBusy(false); }
@@ -512,7 +524,8 @@ export default function TouchVendite() {
 
         <div className="trow" style={{ gap: 8 }}>
           <span className="muted small">Sconto % su tutto</span>
-          <input className="tnum" inputMode="numeric" value={scPerc} onChange={e => setScPerc(e.target.value.replace(/\D/g, '').slice(0, 2))} onBlur={applicaSconto} />
+          <input className="tnum" inputMode="numeric" value={scPerc} onChange={e => setScPerc(e.target.value.replace(/\D/g, '').slice(0, 2))} onKeyDown={e => e.key === 'Enter' && applicaSconto()} onBlur={applicaSconto} />
+          <button className={`tchip ${scAppl ? 'on' : ''}`} onClick={applicaSconto}>{scAppl ? `✓ −${scAppl}%` : 'Applica'}</button>
           <select className="tselect sm" value={vendOp} onChange={e => setVendOp(e.target.value)}>
             {operatori.filter(o => (o.permessi || []).includes('vendita') || (o.permessi || []).includes('master')).map(o => <option key={o._id} value={o.nome}>{o.nome}</option>)}
           </select>
