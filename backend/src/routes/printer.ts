@@ -8,7 +8,7 @@ import Buono from '../models/Buono';
 import Product from '../models/Product';
 import CashMovement from '../models/CashMovement';
 import ClientCard from '../models/ClientCard';
-import { requireAuth, requirePower } from '../middleware/auth';
+import { requireAuth, requirePower, requireAnyPower } from '../middleware/auth';
 
 const router = Router();
 const TOKEN = process.env.PRINTER_TOKEN || '';
@@ -19,8 +19,9 @@ const agente = (req: any, res: any, next: any) =>
     ? next()
     : res.status(401).json({ message: 'Token agente stampante non valido o mancante' });
 
-// POST /api/printer/enqueue — staff: accoda lo scontrino fiscale di una vendita
-router.post('/enqueue', requireAuth, requirePower('vendita'), async (req, res) => {
+// POST /api/printer/enqueue — staff: accoda lo scontrino fiscale di una vendita.
+// Basta vendita (chi incassa emette) oppure la spunta "Emette documento RT".
+router.post('/enqueue', requireAuth, requireAnyPower('vendita', 'rt_emetti'), async (req, res) => {
   const sale = await Sale.findById(req.body?.saleId);
   if (!sale) return res.status(404).json({ message: 'Vendita non trovata' });
   if (sale.stornata) return res.status(400).json({ message: 'Vendita stornata' });

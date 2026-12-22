@@ -258,10 +258,12 @@ export default function TouchVendite() {
         rtMsg = 'marcata "⌨ a mano" — scontrino già battuto';
       } else if (noRT) {
         rtMsg = 'registrata senza scontrino — resta "da battere"';
-      } else if (can('rt_emetti')) {
+      } else {
+        // Lo scontrino è obbligatorio a ogni incasso: la vendita riuscita
+        // garantisce già il permesso 'vendita' → accodamento sempre tentato.
         try { await api.post('/printer/enqueue', { saleId: v._id }); rtMsg = 'scontrino in coda alla RT 🧾 (autorizzala dal ponte)'; }
         catch { rtMsg = '⚠️ vendita registrata ma scontrino NON accodato — controlla il ponte'; }
-      } else rtMsg = 'registrata senza RT (permesso emissione mancante) — da battere';
+      }
       const cardNonAss = righeFin.some(r => /card|pacchett/i.test(r.descrizione || '')) && !clientId;
       setEsito({ v, rtMsg, cardNonAss, cards: v.cardsEmesse || [], resto: metodo === 'contanti' ? Math.max(0, cent(ricevuto) - daIncassare) : 0 });
       setPay(''); setPayExtra('');
@@ -716,7 +718,7 @@ export default function TouchVendite() {
                   <b>{euro(v.totaleCent)}</b>
                   <span className={`tag-${v.rifFiscale?.stato === 'emesso' ? 'sage' : v.stornata ? 'off' : 'wait'}`}>{fisc(v)}</span>
                   <div className="trow">
-                    {!v.stornata && v.rifFiscale?.stato === 'non_emesso' && can('rt_emetti') && (
+                    {!v.stornata && v.rifFiscale?.stato === 'non_emesso' && (can('vendita') || can('rt_emetti')) && (
                       <button className="tbtn" title="Manda lo scontrino fiscale alla stampante RT" onClick={() => stampaOra(v)}>🖨<span className="tbtn-cap">stampa RT</span></button>)}
                     {can('vendita') && (
                       <button className="tbtn" title="Scontrino di cortesia — NON fiscale, serve al cliente per il cambio merce" onClick={() => cortesia(v)}>🎁<span className="tbtn-cap">cortesia</span></button>)}

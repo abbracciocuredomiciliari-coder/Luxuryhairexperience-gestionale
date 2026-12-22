@@ -119,6 +119,24 @@ export function requirePower(perm: string) {
   };
 }
 
+// Come requirePower ma basta UNA delle spunte (es. 'vendita' o 'rt_emetti'
+// per accodare scontrini alla RT — chi incassa emette, chi ha rt_emetti ristampa).
+export function requireAnyPower(...perms: string[]) {
+  return async (req: AuthRequest, res: Response, next: NextFunction) => {
+    const op = opAttivo(req);
+    if (op) {
+      if (op.permessi.includes('master') || perms.some(p => op.permessi.includes(p))) return next();
+      return res.status(403).json({ message: 'Funzione non autorizzata per questo operatore', opDenied: true });
+    }
+    if (req.headers['x-operator']) {
+      return res.status(403).json({ message: 'Sessione operatore scaduta — reinserisci il PIN', opDenied: true, opExpired: true });
+    }
+    if (req.userRole === 'admin') return next();
+    if (await checkElev(req)) return next();
+    return res.status(403).json({ message: 'Funzione non autorizzata per questo operatore', opDenied: true });
+  };
+}
+
 // Token clienti (link magico cartella) — solo accesso alla propria cartella
 export function requireClient(req: AuthRequest, res: Response, next: NextFunction) {
   const header = req.headers.authorization || '';
