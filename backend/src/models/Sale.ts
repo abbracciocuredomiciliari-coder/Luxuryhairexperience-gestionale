@@ -42,7 +42,8 @@ const saleSchema = new mongoose.Schema({
     matricola: { type: String, default: '' },
     zNum: { type: String, default: '' },               // chiusura Z dello scontrino (serve per il VOID)
     // manuale = scontrino battuto a mano sul tastierino della RT (niente numero registrato)
-    stato: { type: String, enum: ['non_emesso', 'emesso', 'errore', 'annullato', 'manuale'], default: 'non_emesso' },
+    // senza_fiscale = vendita archiviata senza documento ("registra solo" — non va mai battuta)
+    stato: { type: String, enum: ['non_emesso', 'emesso', 'errore', 'annullato', 'manuale', 'senza_fiscale'], default: 'non_emesso' },
   },
   // Chi era identificato sulla cassa touch al momento della vendita
   cassiere: { type: String, default: '' },

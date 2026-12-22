@@ -614,12 +614,14 @@ export default function Vendite() {
   const fFiscEff = !dabOk && fFisc === 'pendenti' ? 'tutte' : fFisc;
   // Lucchetto chiuso (dabOk=false): lo storico nasconde le vendite non battute —
   // si vedono solo scontrini emessi/annotati a mano. PIN (30 min) → storico completo.
+  // "Da battere" = senza documento e non archiviata "solo registro" (senza_fiscale)
+  const pendente = (v: any) => !fiscOk(v) && !v.stornata && v.rifFiscale?.stato !== 'senza_fiscale';
   const venditeFiltrate = vendite.filter((v: any) =>
       !dabOk ? fiscOk(v) || v.stornata
       : fFiscEff === 'tutte' ? true
       : fFiscEff === 'emesse' ? fiscOk(v) || v.stornata
-      : !fiscOk(v) && !v.stornata);
-  const nPendenti = vendite.filter((v: any) => !fiscOk(v) && !v.stornata).length;
+      : pendente(v));
+  const nPendenti = vendite.filter(pendente).length;
 
   // Coda scontrini RT: ultimo job della vendita (coda / inviato / errore / annullato)
   const jobDi = (v: any) => jobs.find((j: any) => String(j.sale) === String(v._id));
@@ -713,6 +715,8 @@ export default function Vendite() {
               {' · '}{vendite[0].righe.map((r: any) => `${r.quantita}× ${r.descrizione}`).join(', ')}
               {' · '}{vendite[0].metodo}
               {' · '}{vendite[0].stornata ? 'stornata' : vendite[0].rifFiscale?.numero ? `RT ${vendite[0].rifFiscale.numero}`
+                : vendite[0].rifFiscale?.stato === 'manuale' ? '⌨ a mano'
+                : vendite[0].rifFiscale?.stato === 'senza_fiscale' ? 'senza scontrino'
                 : (() => { const j = jobDi(vendite[0]);
                     return !j ? 'RT da annotare'
                       : j.stato === 'annullato' ? 'RT tolto dalla coda — da battere a mano'
@@ -998,6 +1002,11 @@ export default function Vendite() {
                 : v.rifFiscale?.numero ? <span className="tag" style={v.rifFiscale.stato === 'annullato' ? { background: '#fde8e8', color: '#c0392b' } : undefined}>
                     RT {v.rifFiscale.numero}{v.rifFiscale.stato === 'annullato' ? ' ⛔ annullato' : ''}</span>
                 : v.rifFiscale?.stato === 'manuale' ? <span className="tag alt">⌨ a mano</span>
+                : v.rifFiscale?.stato === 'senza_fiscale' ? <>
+                    <span className="tag off">senza scontrino</span>{' '}
+                    <button className="pbtn grey" onClick={() => rifFiscale(v)}>annota RT</button>
+                    <button className="pbtn grey" onClick={() => battutoMano(v)} title="Scontrino già battuto sul tastierino — segna senza numero">⌨ a mano</button>
+                  </>
                 : (() => {
                   const j = jobDi(v);
                   if (!j) return <>

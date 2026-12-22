@@ -255,9 +255,10 @@ export default function TouchVendite() {
       let rtMsg = '';
       if (battutaMano) {
         await api.patch(`/sales/${v._id}/fiscale`, { stato: 'manuale' }).catch(() => {});
-        rtMsg = 'marcata "⌨ a mano" — scontrino già battuto';
+        rtMsg = 'marcata "⌨ a mano" — scontrino già battuto sul tastierino RT';
       } else if (noRT) {
-        rtMsg = 'registrata senza scontrino — resta "da battere"';
+        await api.patch(`/sales/${v._id}/fiscale`, { stato: 'senza_fiscale' }).catch(() => {});
+        rtMsg = 'archiviata senza documento fiscale';
       } else {
         // Lo scontrino è obbligatorio a ogni incasso: la vendita riuscita
         // garantisce già il permesso 'vendita' → accodamento sempre tentato.
@@ -413,7 +414,7 @@ export default function TouchVendite() {
   };
 
   const resto = Math.max(0, cent(ricevuto) - daIncassare);
-  const fisc = (v: any) => v.rifFiscale?.stato === 'emesso' ? `RT n. ${v.rifFiscale.numero}` : v.rifFiscale?.stato === 'manuale' ? '⌨ a mano' : v.stornata ? 'stornata' : '⏳ da battere';
+  const fisc = (v: any) => v.rifFiscale?.stato === 'emesso' ? `RT n. ${v.rifFiscale.numero}` : v.rifFiscale?.stato === 'manuale' ? '⌨ a mano' : v.stornata ? 'stornata' : v.rifFiscale?.stato === 'senza_fiscale' ? '📄 non fiscale' : '⏳ da battere';
 
   return (
     <div className="tvend">
@@ -716,7 +717,7 @@ export default function TouchVendite() {
                     <div className="muted small">{new Date(v.createdAt).toLocaleString('it-IT', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} · {v.metodo}{v.cassiere ? ` · ${v.cassiere}` : ''}</div>
                   </div>
                   <b>{euro(v.totaleCent)}</b>
-                  <span className={`tag-${v.rifFiscale?.stato === 'emesso' ? 'sage' : v.stornata ? 'off' : 'wait'}`}>{fisc(v)}</span>
+                  <span className={`tag-${v.rifFiscale?.stato === 'emesso' ? 'sage' : v.stornata || v.rifFiscale?.stato === 'senza_fiscale' ? 'off' : 'wait'}`}>{fisc(v)}</span>
                   <div className="trow">
                     {!v.stornata && v.rifFiscale?.stato === 'non_emesso' && (can('vendita') || can('rt_emetti')) && (
                       <button className="tbtn" title="Manda lo scontrino fiscale alla stampante RT" onClick={() => stampaOra(v)}>🖨<span className="tbtn-cap">stampa RT</span></button>)}
