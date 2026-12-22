@@ -168,7 +168,17 @@ export default function TouchVendite() {
     if (!(s.prezzo > 0)) { setPrezzoDa(s); setLibPrezzo(''); return; }
     aggiungi({ tipo: 'servizio', rifId: s._id, descrizione: s.nome, reparto: s.reparto || 'parrucchiere', quantita: 1, prezzoCent: Math.round(s.prezzo * 100), prezzoListino: Math.round(s.prezzo * 100), scontoPerc: 0 });
   };
+  // Prodotti a consumo (magazzino parrucchiere): sparati in cassa = USATI
+  // in salone → −1 giacenza via /uso. Non entrano mai nel carrello/vendita.
+  const scaricoUso = async (p: any) => {
+    try {
+      const { data: agg } = await api.post(`/products/${p._id}/uso`, { qty: 1 });
+      setProdotti(prev => prev.map(x => x._id === agg._id ? agg : x));
+      setScanMsg(`🧪 ${agg.nome} usato — restano ${agg.giacenza}${agg.giacenzaMinima > 0 && agg.giacenza <= agg.giacenzaMinima ? ' ⚠ SOTTO SCORTA — da riordinare' : ''}`);
+    } catch (e: any) { setScanMsg(`⚠️ ${e?.response?.data?.message || 'Errore scarico uso'}`); }
+  };
   const toccaProdotto = (p: any) => {
+    if (p.tipo === 'consumo') { scaricoUso(p); return; }
     if (p.giacenza <= 0) { setScanMsg(`⚠️ ${p.nome}: esaurito in boutique`); return; }
     aggiungi({ tipo: 'prodotto', rifId: p._id, descrizione: p.nome, reparto: 'abbigliamento', quantita: 1, prezzoCent: p.prezzoCent, prezzoListino: p.prezzoCent, scontoPerc: 0, prezzoAcquistoCent: p.prezzoAcquistoCent || 0 });
     setScanMsg('');
@@ -205,6 +215,7 @@ export default function TouchVendite() {
     setScanMsg('');
     try {
       const { data: p } = await api.get(`/products/barcode/${code}`);
+      if (p.tipo === 'consumo') { scaricoUso(p); setScan(''); return; }
       toccaProdotto(p); setScan(''); setScanMsg(`${p.nome} — ${euro(p.prezzoCent)}`); return;
     } catch { /* non è un articolo */ }
     if (/^lux-buono-/i.test(code)) {
@@ -225,6 +236,8 @@ export default function TouchVendite() {
     const trov = prodotti.filter(p =>
       p.nome.toLowerCase().includes(qq) || (p.codiceBarra || '').toLowerCase().includes(qq) || (p.codice || '').toLowerCase().includes(qq)
     ).slice(0, 12);
+    // Cercato un prodotto a consumo del magazzino → tocco = scarico uso (non vendita)
+    if (trov.length === 1 && trov[0].tipo === 'consumo') { scaricoUso(trov[0]); setScan(''); setBoutRes([]); return; }
     if (trov.length === 1) { toccaProdotto(trov[0]); setScanMsg(`✓ ${trov[0].nome} — ${euro(trov[0].prezzoCent)} aggiunto al carrello`); setScan(''); return; }
     if (!trov.length) { setScanMsg(`Nessun articolo per "${code}"`); return; }
     setBoutRes(trov); setBoutMsg(`${trov.length} articoli trovati — tocca quello giusto`); setPosTab('boutique'); setScan('');
@@ -374,6 +387,7 @@ export default function TouchVendite() {
   // interno, si spara l'articolo nuovo, il buono chiude la differenza.
   const [cambio, setCambio] = useState<any | null>(null);
   const addCambioRiga = (p: any) => {
+    if (p.tipo === 'consumo') { setCambio({ ...cambio, scanMsg: `⚠️ ${p.nome} è a consumo — non si può dare in cambio` }); return; }
     if (p.giacenza <= 0) { setCambio({ ...cambio, scanMsg: `⚠️ ${p.nome}: esaurito in boutique` }); return; }
     const i = cambio.righe.findIndex((x: any) => x.rifId === p._id);
     const righe = i >= 0
@@ -458,7 +472,13 @@ export default function TouchVendite() {
             {boutMsg && <div className="tvend-scanmsg">{boutMsg}</div>}
             {!!boutRes.length && (
               <div className="ttiles" style={{ marginTop: 10 }}>
-                {boutRes.map(p => (
+                {boutRes.map(p => p.tipo === 'consumo' ? (
+                  <button key={p._id} className={`ttile ${p.giacenza <= 0 ? 'off' : ''}`} onClick={async () => { await scaricoUso(p); setBoutRes([]); setBoutMsg(''); }}>
+                    <span className="ttile-nome">{p.nome}</span>
+                    <span className="ttile-prezzo">🧪 usa −1</span>
+                    <small className="muted">{p.giacenza > 0 ? `stock ${p.giacenza}` : 'esaurito'} · magazzino</small>
+                  </button>
+                ) : (
                   <button key={p._id} className={`ttile ${p.giacenza <= 0 ? 'off' : ''}`} onClick={() => { toccaProdotto(p); setBoutMsg(`✓ ${p.nome} — ${euro(p.prezzoCent)} aggiunto al carrello`); setBoutRes([]); }}>
                     <span className="ttile-nome">{p.nome}</span>
                     <span className="ttile-prezzo">{euro(p.prezzoCent)}</span>

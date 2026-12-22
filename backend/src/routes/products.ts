@@ -1,10 +1,28 @@
 import { Router } from 'express';
 import Product from '../models/Product';
 import Order from '../models/Order';
-import { requireAuth, requirePower } from '../middleware/auth';
+import { requireAuth, requirePower, requireAnyPower } from '../middleware/auth';
 
 const router = Router();
 router.use(requireAuth);
+
+// POST /api/products/:id/uso — scarico "uso in salone" dei prodotti consumo
+// (tintura, decolorante, monouso…): -N giacenza, niente vendita. In cassa
+// touch lo spara la pistola barcode — basta il permesso vendita o magazzino.
+router.post('/:id/uso', requireAnyPower('vendita', 'magazzino'), async (req, res) => {
+  const qty = Math.max(1, Math.round(Number(req.body?.qty) || 1));
+  const p = await Product.findById(req.params.id);
+  if (!p) return res.status(404).json({ message: 'Articolo non trovato' });
+  if ((p as any).tipo !== 'consumo')
+    return res.status(400).json({ message: 'Lo scarico uso vale solo per prodotti a consumo (magazzino parrucchiere)' });
+  if (p.giacenza < qty)
+    return res.status(409).json({ message: `Scorte insufficienti: ${p.nome} (disponibili ${p.giacenza})` });
+  p.giacenza -= qty;
+  await p.save();
+  console.log(`[scorte] USO ${p.nome}: -${qty} → ${p.giacenza}${req.body?.nota ? ` (${req.body.nota})` : ''}`);
+  res.json(p);
+});
+
 // Consultazione articoli libera (serve per vendere); modifiche/scarichi solo con passkey
 router.use(['/:id', '/'], (req, res, next) => {
   if (req.method === 'GET') return next();
@@ -44,7 +62,7 @@ router.delete('/:id/barcode/:code', async (req, res) => {
 });
 
 router.post('/', async (req, res) => {
-  const { nome, categoria, descrizione, prezzoCent, prezzoAcquistoCent, giacenza, giacenzaMinima, vendibileOnline, immagine, note } = req.body || {};
+  const { nome, tipo, categoria, codice, fornitore, descrizione, prezzoCent, prezzoAcquistoCent, giacenza, giacenzaMinima, vendibileOnline, immagine, note } = req.body || {};
   if (!nome) return res.status(400).json({ message: 'Nome obbligatorio' });
   const codiceBarra = String(req.body.codiceBarra || '').trim();
   if (codiceBarra && await Product.findOne({ $or: [{ codiceBarra }, { barcodes: codiceBarra }] })) {
@@ -53,14 +71,18 @@ router.post('/', async (req, res) => {
   if (immagine?.dati && Buffer.from(immagine.dati, 'base64').length > 300 * 1024) {
     return res.status(400).json({ message: 'Immagine troppo grande (max 300 KB)' });
   }
-  const p = await Product.create({ nome, categoria, descrizione, codiceBarra: codiceBarra || undefined, prezzoCent, prezzoAcquistoCent, giacenza, giacenzaMinima, vendibileOnline, immagine, note });
+  const p = await Product.create({ nome, tipo: tipo === 'consumo' ? 'consumo' : 'vendita', categoria, codice, fornitore: fornitore || undefined, descrizione, codiceBarra: codiceBarra || undefined, prezzoCent, prezzoAcquistoCent, giacenza, giacenzaMinima, vendibileOnline, immagine, note });
   res.status(201).json(p);
 });
 
 router.put('/:id', async (req, res) => {
-  const allowed = ['nome', 'categoria', 'descrizione', 'prezzoCent', 'prezzoAcquistoCent', 'giacenzaMinima', 'attivo', 'vendibileOnline', 'note'];
+  const allowed = ['nome', 'tipo', 'categoria', 'codice', 'descrizione', 'prezzoCent', 'prezzoAcquistoCent', 'giacenzaMinima', 'attivo', 'vendibileOnline', 'note'];
   const update: any = {};
   allowed.forEach(k => { if (req.body[k] !== undefined) update[k] = req.body[k]; });
+  if (req.body.fornitore !== undefined) {
+    if (req.body.fornitore) update.fornitore = req.body.fornitore;
+    else update.$unset = { ...(update.$unset || {}), fornitore: 1 };
+  }
   if (req.body.codiceBarra !== undefined) {
     const cb = String(req.body.codiceBarra || '').trim();
     if (cb && await Product.findOne({ $or: [{ codiceBarra: cb }, { barcodes: cb }], _id: { $ne: req.params.id } })) {

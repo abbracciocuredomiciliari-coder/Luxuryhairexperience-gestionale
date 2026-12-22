@@ -27,7 +27,8 @@ export default function Boutique() {
   const [qtyOrd, setQtyOrd] = useState<Record<string, string>>({});
   const [giacReale, setGiacReale] = useState('');           // rettifica: valore inventario reale
 
-  const carica = () => api.get('/products').then(r => setProdotti(r.data || []));
+  // Solo articoli di vendita: i prodotti a consumo (uso salone) sono in Magazzino
+  const carica = () => api.get('/products').then(r => setProdotti((r.data || []).filter((p: any) => p.tipo !== 'consumo')));
   useEffect(() => { carica(); }, []);
 
   const fileB64 = (f: File) => new Promise<string>((ok, ko) => {
@@ -218,7 +219,7 @@ export default function Boutique() {
   const stampaOrdine = () => {
     const righe = sotto.map(p => {
       const q = qtyDi(p);
-      return `<tr><td>${p.nome}</td><td>${p.codiceBarra || ''}${p.barcodes?.length ? ` (+${p.barcodes.length})` : ''}</td>
+      return `<tr><td>${p.nome}</td><td>${p.codice || p.codiceBarra || ''}${p.barcodes?.length ? ` (+${p.barcodes.length})` : ''}</td>
         <td>${p.categoria || ''}</td><td class="r">${p.giacenza}</td><td class="r">${p.giacenzaMinima}</td>
         <td class="r"><b>${q}</b></td><td class="r">${p.prezzoAcquistoCent ? euro(p.prezzoAcquistoCent) : '—'}</td>
         <td class="r">${p.prezzoAcquistoCent ? euro(q * p.prezzoAcquistoCent) : '—'}</td></tr>`;

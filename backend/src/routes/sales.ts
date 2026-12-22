@@ -110,6 +110,12 @@ async function scaricaRighe(righe: any[]) {
           esiste ? `Scorte insufficienti: ${esiste.nome} (disponibili ${esiste.giacenza})` : 'Articolo non trovato',
         ), { status: 409 });
       }
+      if ((p as any).tipo === 'consumo') {
+        await Product.findByIdAndUpdate(r.rifId, { $inc: { giacenza: r.quantita } }).catch(() => {});
+        throw Object.assign(new Error(
+          `"${p.nome}" è un prodotto a consumo (magazzino parrucchiere) — non vendibile, scaricalo come uso`,
+        ), { status: 400 });
+      }
       scaricate.push(r);
     }
   } catch (e) {

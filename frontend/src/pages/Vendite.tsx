@@ -73,7 +73,8 @@ export default function Vendite() {
   };
   useEffect(() => {
     carica();
-    api.get('/products', { params: { attivi: '1' } }).then(r => setProdotti(r.data || []));
+    // Solo articoli vendibili: i prodotti a consumo (magazzino) non si vendono
+    api.get('/products', { params: { attivi: '1' } }).then(r => setProdotti((r.data || []).filter((p: any) => p.tipo !== 'consumo')));
     api.get('/services/all').then(r => setServizi((r.data || []).filter((s: any) => s.attivo)));
     api.get('/operators').then(r => setOperatori(r.data || [])).catch(() => {});
     // La coda RT si aggiorna da sola: l'agente sul PC preleva ogni ~4 secondi
@@ -128,6 +129,7 @@ export default function Vendite() {
     setScanMsg('');
     try {
       const { data: p } = await api.get(`/products/barcode/${code}`);
+      if (p.tipo === 'consumo') { setScanMsg(`"${p.nome}" è un prodotto a consumo del magazzino — non vendibile`); setScan(''); return; }
       setForm(true);
       setPosTab('prodotti');
       apriSel('prodotto', p);
@@ -266,7 +268,7 @@ export default function Vendite() {
       const id = prodForm.id;
       setProdForm(null);
       const { data: lista } = await api.get('/products', { params: { attivi: '1' } });
-      setProdotti(lista || []);
+      setProdotti((lista || []).filter((p: any) => p.tipo !== 'consumo'));
       if (sel?.tipo === 'prodotto' && sel.item._id === id) setSel({ tipo: 'prodotto', item: (lista || []).find((p: any) => p._id === id) || sel.item });
     } catch (e: any) { setErr(e?.response?.data?.message || 'Errore salvataggio articolo'); }
   };
@@ -482,6 +484,7 @@ export default function Vendite() {
     if (!code) return;
     try {
       const { data: p } = await api.get(`/products/barcode/${code}`);
+      if (p.tipo === 'consumo') { setCambio({ ...cambio, scanMsg: `"${p.nome}" è a consumo — non si può dare in cambio` }); return; }
       addCambioRiga(p);
     } catch {
       const q = code.toLowerCase();

@@ -12,6 +12,7 @@ import Servizi from './pages/Servizi';
 import Cassa from './pages/Cassa';
 import Vendite from './pages/Vendite';
 import Boutique from './pages/Boutique';
+import Magazzino from './pages/Magazzino';
 import Ordini from './pages/Ordini';
 import Fornitori from './pages/Fornitori';
 import Armocromia from './pages/Armocromia';
@@ -45,6 +46,7 @@ const NAV: { sez?: string; to?: string; label?: string; icon?: string; soloAdmin
   { to: '/gestionale/cassa', label: 'Cassa', icon: '▤', protetto: true },
   { to: '/gestionale/vendite', label: 'Vendite', icon: '◍' },
   { to: '/gestionale/boutique', label: 'Boutique', icon: '✿', protetto: true },
+  { to: '/gestionale/magazzino', label: 'Magazzino', icon: '🧪', protetto: true },
   { to: '/gestionale/ordini', label: 'Ordini', icon: '☰' },
   { sez: 'Sito web' },
   { to: '/gestionale/media', label: 'Media sito', icon: '❏', soloAdmin: true, protetto: true },
@@ -174,6 +176,7 @@ export default function App() {
       <Route path="/gestionale/cassa" element={<Shell><Cassa /></Shell>} />
       <Route path="/gestionale/vendite" element={<Shell><Vendite /></Shell>} />
       <Route path="/gestionale/boutique" element={<Shell><Boutique /></Shell>} />
+      <Route path="/gestionale/magazzino" element={<Shell><Magazzino /></Shell>} />
       <Route path="/gestionale/ordini" element={<Shell><Ordini /></Shell>} />
       <Route path="/gestionale/media" element={<Shell><MediaSito /></Shell>} />
       <Route path="/gestionale/fornitori" element={<Shell><Fornitori /></Shell>} />

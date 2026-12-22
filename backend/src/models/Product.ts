@@ -4,7 +4,12 @@ import mongoose from 'mongoose';
 // Prezzi in centesimi per importi esatti.
 const productSchema = new mongoose.Schema({
   nome: { type: String, required: true },
+  // vendita = articolo boutique venduto al cliente · consumo = prodotto
+  // parrucchiere usato in salone (scarico uso, mai in vendita)
+  tipo: { type: String, enum: ['vendita', 'consumo'], default: 'vendita' },
   categoria: { type: String, default: 'Boutique' },
+  codice: { type: String, default: '' },              // codice articolo fornitore (es. 010C02+)
+  fornitore: { type: mongoose.Schema.Types.ObjectId, ref: 'Supplier' },
   descrizione: { type: String, default: '' },
   codiceBarra: { type: String },                    // EAN/UPC — assente = nessun codice (indice sparse)
   barcodes: { type: [String], default: [] },        // codici alternativi (es. EAN etichetta fornitore)
