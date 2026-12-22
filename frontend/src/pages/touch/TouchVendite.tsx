@@ -21,6 +21,13 @@ export default function TouchVendite() {
   const [boutMsg, setBoutMsg] = useState('');
   const [scan, setScan] = useState('');
   const [scanMsg, setScanMsg] = useState('');
+  // Pannello "Usa prodotto": scarico magazzino dedicato — aperto a tutti gli
+  // operatori (il carico resta solo nel gestionale → Magazzino).
+  const [usoOpen, setUsoOpen] = useState(false);
+  const [usoScan, setUsoScan] = useState('');
+  const [usoMsg, setUsoMsg] = useState('');
+  const [usoRes, setUsoRes] = useState<any[]>([]);
+  const [usoLog, setUsoLog] = useState<any[]>([]);
   const [righe, setRighe] = useState<any[]>([]);
   const [vendOp, setVendOp] = useState(op.nome);
   const [nota, setNota] = useState('');
@@ -170,15 +177,43 @@ export default function TouchVendite() {
   };
   // Prodotti a consumo (magazzino parrucchiere): sparati in cassa = USATI
   // in salone → −1 giacenza via /uso. Non entrano mai nel carrello/vendita.
-  const scaricoUso = async (p: any) => {
+  const scaricoUso = async (p: any): Promise<{ agg?: any; msg: string }> => {
     try {
       const { data: agg } = await api.post(`/products/${p._id}/uso`, { qty: 1 });
       setProdotti(prev => prev.map(x => x._id === agg._id ? agg : x));
-      setScanMsg(`🧪 ${agg.nome} usato — restano ${agg.giacenza}${agg.giacenzaMinima > 0 && agg.giacenza <= agg.giacenzaMinima ? ' ⚠ SOTTO SCORTA — da riordinare' : ''}`);
-    } catch (e: any) { setScanMsg(`⚠️ ${e?.response?.data?.message || 'Errore scarico uso'}`); }
+      return { agg, msg: `🧪 ${agg.nome} usato — restano ${agg.giacenza}${agg.giacenzaMinima > 0 && agg.giacenza <= agg.giacenzaMinima ? ' ⚠ SOTTO SCORTA — da riordinare' : ''}` };
+    } catch (e: any) {
+      return { msg: `⚠️ ${e?.response?.data?.message || 'Errore scarico uso'}` };
+    }
   };
-  const toccaProdotto = (p: any) => {
-    if (p.tipo === 'consumo') { scaricoUso(p); return; }
+
+  // ── Pannello "Usa prodotto": scarico magazzino dedicato ──
+  const usoRegistra = async (p: any) => {
+    const { agg, msg } = await scaricoUso(p);
+    setUsoMsg(msg);
+    if (agg) setUsoLog(l => [{ nome: agg.nome, giacenza: agg.giacenza, ora: new Date() }, ...l].slice(0, 20));
+    setUsoRes([]); setUsoScan('');
+  };
+  const usoGo = async () => {
+    const code = usoScan.trim().replace(/['’‘`]/g, '-');
+    if (!code) return;
+    setUsoMsg(''); setUsoRes([]);
+    try {
+      const { data: p } = await api.get(`/products/barcode/${code}`);
+      if (p.tipo !== 'consumo') { setUsoMsg(`"${p.nome}" è un articolo boutique — qui si scaricano solo prodotti del magazzino`); setUsoScan(''); return; }
+      await usoRegistra(p);
+      return;
+    } catch { /* non è un barcode registrato → prova per nome/codice */ }
+    const qq = code.toLowerCase();
+    const trov = prodotti.filter(p => p.tipo === 'consumo' && (
+      p.nome.toLowerCase().includes(qq) || (p.codiceBarra || '').toLowerCase().includes(qq) || (p.codice || '').toLowerCase().includes(qq)
+    )).slice(0, 12);
+    if (trov.length === 1) await usoRegistra(trov[0]);
+    else if (trov.length) { setUsoRes(trov); setUsoMsg(`${trov.length} prodotti — tocca quello usato`); }
+    else setUsoMsg(`Nessun prodotto magazzino per "${code}"`);
+  };
+  const toccaProdotto = async (p: any) => {
+    if (p.tipo === 'consumo') { setScanMsg((await scaricoUso(p)).msg); return; }
     if (p.giacenza <= 0) { setScanMsg(`⚠️ ${p.nome}: esaurito in boutique`); return; }
     aggiungi({ tipo: 'prodotto', rifId: p._id, descrizione: p.nome, reparto: 'abbigliamento', quantita: 1, prezzoCent: p.prezzoCent, prezzoListino: p.prezzoCent, scontoPerc: 0, prezzoAcquistoCent: p.prezzoAcquistoCent || 0 });
     setScanMsg('');
@@ -215,7 +250,7 @@ export default function TouchVendite() {
     setScanMsg('');
     try {
       const { data: p } = await api.get(`/products/barcode/${code}`);
-      if (p.tipo === 'consumo') { scaricoUso(p); setScan(''); return; }
+      if (p.tipo === 'consumo') { setScanMsg((await scaricoUso(p)).msg); setScan(''); return; }
       toccaProdotto(p); setScan(''); setScanMsg(`${p.nome} — ${euro(p.prezzoCent)}`); return;
     } catch { /* non è un articolo */ }
     if (/^lux-buono-/i.test(code)) {
@@ -237,7 +272,7 @@ export default function TouchVendite() {
       p.nome.toLowerCase().includes(qq) || (p.codiceBarra || '').toLowerCase().includes(qq) || (p.codice || '').toLowerCase().includes(qq)
     ).slice(0, 12);
     // Cercato un prodotto a consumo del magazzino → tocco = scarico uso (non vendita)
-    if (trov.length === 1 && trov[0].tipo === 'consumo') { scaricoUso(trov[0]); setScan(''); setBoutRes([]); return; }
+    if (trov.length === 1 && trov[0].tipo === 'consumo') { setScanMsg((await scaricoUso(trov[0])).msg); setScan(''); setBoutRes([]); return; }
     if (trov.length === 1) { toccaProdotto(trov[0]); setScanMsg(`✓ ${trov[0].nome} — ${euro(trov[0].prezzoCent)} aggiunto al carrello`); setScan(''); return; }
     if (!trov.length) { setScanMsg(`Nessun articolo per "${code}"`); return; }
     setBoutRes(trov); setBoutMsg(`${trov.length} articoli trovati — tocca quello giusto`); setPosTab('boutique'); setScan('');
@@ -473,7 +508,7 @@ export default function TouchVendite() {
             {!!boutRes.length && (
               <div className="ttiles" style={{ marginTop: 10 }}>
                 {boutRes.map(p => p.tipo === 'consumo' ? (
-                  <button key={p._id} className={`ttile ${p.giacenza <= 0 ? 'off' : ''}`} onClick={async () => { await scaricoUso(p); setBoutRes([]); setBoutMsg(''); }}>
+                  <button key={p._id} className={`ttile ${p.giacenza <= 0 ? 'off' : ''}`} onClick={async () => { setScanMsg((await scaricoUso(p)).msg); setBoutRes([]); setBoutMsg(''); }}>
                     <span className="ttile-nome">{p.nome}</span>
                     <span className="ttile-prezzo">🧪 usa −1</span>
                     <small className="muted">{p.giacenza > 0 ? `stock ${p.giacenza}` : 'esaurito'} · magazzino</small>
@@ -492,6 +527,7 @@ export default function TouchVendite() {
 
         <div className="tvend-bottom">
           <button className="tbtn big" onClick={() => setLibero(true)}>＋ Cassa libera</button>
+          <button className="tbtn big" title="Scarico magazzino — spara il barcode del prodotto usato in salone (−1 giacenza). Il carico si fa solo dal gestionale" onClick={() => { setUsoOpen(true); setUsoScan(''); setUsoMsg(''); setUsoRes([]); }}>🧪 Usa prodotto</button>
           <button className="tbtn big" onClick={() => { setPay(''); setErr(''); const el = document.getElementById('buono-input') as HTMLInputElement; el?.focus(); }}>🎟 Buono</button>
           <button className="tbtn big" onClick={caricaStorico}>🧾 Storico</button>
           <button className="tbtn big warn" title="Apre lo storico vendite — tocca una vendita per reso, cambio articolo o storno" onClick={caricaStorico}>⇄ Reso · cambio · storno</button>
@@ -616,6 +652,42 @@ export default function TouchVendite() {
               </>
             )}
             <button className="linkbtn" style={{ marginTop: 10 }} onClick={() => setPay('')}>Annulla</button>
+          </div>
+        </div>
+      )}
+
+      {/* ── Usa prodotto: scarico magazzino — pistola o nome, −1 a colpo ── */}
+      {usoOpen && (
+        <div className="pk-overlay" onClick={() => setUsoOpen(false)}>
+          <div className="tmodal" onClick={e => e.stopPropagation()}>
+            <h3>🧪 Usa prodotto — scarico magazzino</h3>
+            <p className="muted small">Spara il barcode del prodotto usato in salone (o scrivi il nome): −1 giacenza a colpo. Il carico merce si fa solo dal gestionale → Magazzino.</p>
+            <input className="tinput" autoFocus inputMode="text"
+              placeholder="🔫 Barcode o nome prodotto + Invio"
+              value={usoScan} onChange={e => { setUsoScan(e.target.value); if (usoRes.length) setUsoRes([]); }}
+              onKeyDown={e => e.key === 'Enter' && usoGo()} />
+            {usoMsg && <div className="tvend-scanmsg">{usoMsg}</div>}
+            {!!usoRes.length && (
+              <div className="ttiles" style={{ marginTop: 8 }}>
+                {usoRes.map(p => (
+                  <button key={p._id} className={`ttile ${p.giacenza <= 0 ? 'off' : ''}`} onClick={() => usoRegistra(p)}>
+                    <span className="ttile-nome">{p.nome}</span>
+                    <small className="muted">{p.giacenza > 0 ? `stock ${p.giacenza}` : 'esaurito'}</small>
+                  </button>
+                ))}
+              </div>
+            )}
+            {!!usoLog.length && (
+              <div style={{ marginTop: 10, maxHeight: 200, overflowY: 'auto' }}>
+                {usoLog.map((u, i) => (
+                  <div key={i} className="row between" style={{ padding: '4px 0', borderBottom: '1px dashed var(--line)' }}>
+                    <span>🧪 {u.nome}</span>
+                    <small className="muted">{u.ora.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })} · restano {u.giacenza}</small>
+                  </div>
+                ))}
+              </div>
+            )}
+            <button className="tbtn big" style={{ marginTop: 12 }} onClick={() => setUsoOpen(false)}>Chiudi</button>
           </div>
         </div>
       )}

@@ -1,15 +1,16 @@
 import { Router } from 'express';
 import Product from '../models/Product';
 import Order from '../models/Order';
-import { requireAuth, requirePower, requireAnyPower } from '../middleware/auth';
+import { requireAuth, requirePower } from '../middleware/auth';
 
 const router = Router();
 router.use(requireAuth);
 
 // POST /api/products/:id/uso — scarico "uso in salone" dei prodotti consumo
-// (tintura, decolorante, monouso…): -N giacenza, niente vendita. In cassa
-// touch lo spara la pistola barcode — basta il permesso vendita o magazzino.
-router.post('/:id/uso', requireAnyPower('vendita', 'magazzino'), async (req, res) => {
+// (tintura, decolorante, monouso…): -N giacenza, niente vendita. Aperto a
+// TUTTI gli operatori: basta la sessione staff. Il carico invece richiede
+// il permesso 'magazzino' (guard sotto) — solo gestionale interno.
+router.post('/:id/uso', async (req, res) => {
   const qty = Math.max(1, Math.round(Number(req.body?.qty) || 1));
   const p = await Product.findById(req.params.id);
   if (!p) return res.status(404).json({ message: 'Articolo non trovato' });
