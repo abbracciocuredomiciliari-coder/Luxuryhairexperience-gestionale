@@ -435,7 +435,7 @@ export default function TouchVendite() {
       {/* ── SINISTRA: ricerca + tessere ── */}
       <div className="tvend-left">
         <div className="row" style={{ gap: 10 }}>
-          <input className="tscan" placeholder="🔫 Cerca servizio, articolo, barcode, buono LUX o LHX…" value={scan}
+          <input className="tscan" placeholder="🔫 Barcode / nome: articolo → carrello · prodotto magazzino → usa · buono LUX o LHX…" value={scan}
             onChange={e => setScan(e.target.value)} onKeyDown={e => e.key === 'Enter' && scansione()}
             autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false} />
           <div className="seg big">
@@ -467,7 +467,7 @@ export default function TouchVendite() {
             <div className="tbout-hero">
               <div style={{ fontSize: 44, lineHeight: 1 }}>🔫</div>
               <h3 style={{ margin: '8px 0 2px' }}>Scansiona o cerca dalla barra in alto</h3>
-              <p className="muted" style={{ margin: 0 }}>barcode → dritto nel carrello · nome o codice → esce qui sotto</p>
+              <p className="muted" style={{ margin: 0 }}>barcode articolo → carrello · barcode magazzino → 🧪 usa · nome o codice → esce qui sotto</p>
             </div>
             {boutMsg && <div className="tvend-scanmsg">{boutMsg}</div>}
             {!!boutRes.length && (
