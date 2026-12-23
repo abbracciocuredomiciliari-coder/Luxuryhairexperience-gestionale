@@ -31,6 +31,7 @@ import Sicurezza from './pages/Sicurezza';
 import TouchShell from './pages/touch/TouchShell';
 import TouchAppuntamenti from './pages/touch/TouchAppuntamenti';
 import TouchVendite from './pages/touch/TouchVendite';
+import TouchClienti from './pages/touch/TouchClienti';
 import TouchCassa from './pages/touch/TouchCassa';
 
 // protetto = funzione dietro passkey: nel menu compare il lucchetto e la
@@ -189,6 +190,7 @@ export default function App() {
       <Route path="/gestionale/touch" element={<TouchShell />}>
         <Route index element={<TouchAppuntamenti />} />
         <Route path="vendite" element={<TouchVendite />} />
+        <Route path="clienti" element={<TouchClienti />} />
         <Route path="cassa" element={<TouchCassa />} />
       </Route>
 

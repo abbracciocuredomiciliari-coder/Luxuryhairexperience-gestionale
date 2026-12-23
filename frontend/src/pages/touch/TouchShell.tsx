@@ -43,6 +43,7 @@ export default function TouchShell() {
         <nav className="touch-tabs">
           <NavLink to="/gestionale/touch" end className={({ isActive }) => `touch-tab${isActive ? ' on' : ''}`}>Appuntamenti</NavLink>
           <NavLink to="/gestionale/touch/vendite" className={({ isActive }) => `touch-tab${isActive ? ' on' : ''}`}>Vendite</NavLink>
+          <NavLink to="/gestionale/touch/clienti" className={({ isActive }) => `touch-tab${isActive ? ' on' : ''}`}>Clienti</NavLink>
           <NavLink to="/gestionale/touch/cassa" className={({ isActive }) => `touch-tab${isActive ? ' on' : ''}`}>Cassa</NavLink>
         </nav>
         <div className="touch-right">
