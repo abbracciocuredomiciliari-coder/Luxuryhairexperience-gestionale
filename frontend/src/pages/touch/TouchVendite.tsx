@@ -462,7 +462,6 @@ export default function TouchVendite() {
     } catch (e: any) { alert(e?.response?.data?.message || 'Errore cambio'); }
   };
 
-  const resto = Math.max(0, cent(ricevuto) - daIncassare);
   const fisc = (v: any) => v.rifFiscale?.stato === 'emesso' ? `RT n. ${v.rifFiscale.numero}` : v.rifFiscale?.stato === 'manuale' ? '⌨ a mano' : v.stornata ? 'stornata' : v.rifFiscale?.stato === 'senza_fiscale' ? '📄 non fiscale' : '⏳ da battere';
 
   return (
@@ -602,7 +601,7 @@ export default function TouchVendite() {
         {err && <div className="alert err" style={{ margin: '8px 0 0' }}>{err}</div>}
 
         <div className="tpay">
-          <button className="tpay-btn cash" disabled={!righe.length || busy} onClick={() => { setRicevuto(''); setErr(''); setPay('contanti'); }}>CONTANTI</button>
+          <button className="tpay-btn cash" disabled={!righe.length || busy} onClick={() => { setErr(''); incassa('contanti'); }}>CONTANTI</button>
           <button className="tpay-btn pos" disabled={!righe.length || busy} onClick={() => { setErr(''); setPay('pos'); }}>POS</button>
         </div>
         <div className="tpay" style={{ marginTop: 8 }}>
@@ -611,31 +610,15 @@ export default function TouchVendite() {
         </div>
       </aside>
 
-      {/* ── Modale pagamento CONTANTI con resto ── */}
+      {/* ── Modale pagamento POS / Registra solo / Tastierino RT ──
+          CONTANTI non apre più il modale: incassa subito e manda lo
+          scontrino in coda RT (un tocco solo, come chiede la cassa). ── */}
       {pay && (
         <div className="pk-overlay" onClick={() => setPay('')}>
           <div className="tmodal" onClick={e => e.stopPropagation()}>
-            <h3>{pay === 'contanti' ? '💶 Incasso contanti' : pay === 'pos' ? '💳 Incasso POS' : payExtra === 'mano' ? '⌨ Tastierino RT — già battuto a mano' : '🧾 Registra solo — niente scontrino'}</h3>
+            <h3>{pay === 'pos' ? '💳 Incasso POS' : payExtra === 'mano' ? '⌨ Tastierino RT — già battuto a mano' : '🧾 Registra solo — niente scontrino'}</h3>
             <div className="ttotal" style={{ margin: '8px 0' }}><span>DA PAGARE</span><b>{euro(daIncassare)}</b></div>
-            {pay === 'contanti' ? (
-              <>
-                <div className="tchips">
-                  {[10, 20, 50, 100].map(n => <button key={n} className="tchip" onClick={() => setRicevuto(String(n))}>{n} €</button>)}
-                  <button className="tchip" onClick={() => setRicevuto((daIncassare / 100).toFixed(2))}>Esatto</button>
-                </div>
-                <div className="tpay-display">Ricevuto: <b>{ricevuto ? `€ ${ricevuto}` : '—'}</b></div>
-                <div className="pk-pad" style={{ gridTemplateColumns: 'repeat(3,1fr)' }}>
-                  {'123456789'.split('').map(d => <button key={d} onClick={() => setRicevuto(r => (r + d).replace(/^0+(?=\d)/, ''))}>{d}</button>)}
-                  <button onClick={() => setRicevuto(r => r.includes('.') ? r : r + '.')}>,</button>
-                  <button onClick={() => setRicevuto(r => r + '0')}>0</button>
-                  <button onClick={() => setRicevuto(r => r.slice(0, -1))}>⌫</button>
-                </div>
-                <div className="tpay-resto">Resto: <b>{euro(resto)}</b></div>
-                <button className="tpay-btn cash wide" disabled={cent(ricevuto) < daIncassare || busy} onClick={() => incassa('contanti')}>
-                  ✓ INCASSA {euro(daIncassare)} — scontrino in coda RT
-                </button>
-              </>
-            ) : pay === 'pos' ? (
+            {pay === 'pos' ? (
               <button className="tpay-btn pos wide" disabled={busy} onClick={() => incassa('pos')}>
                 ✓ INCASSA {euro(daIncassare)} su POS — scontrino in coda RT
               </button>
