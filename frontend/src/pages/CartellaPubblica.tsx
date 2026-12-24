@@ -11,14 +11,19 @@ const TAG: Record<string, { t: string; c: string }> = {
   annullato: { t: 'Annullato', c: 'off' },
   no_show: { t: 'Mancato', c: 'off' },
 };
+const RITARDI = [10, 20, 30, 45, 60];
 
 export default function CartellaPubblica() {
   const [params] = useSearchParams();
   const t = params.get('t') || '';
+  // ?a=<id> — arriva dal promemoria WhatsApp: apre il pannello azioni su quell'appuntamento
+  const focusId = params.get('a') || '';
   const [data, setData] = useState<any | null>(null);
   const [err, setErr] = useState('');
   const [accessoEmail, setAccessoEmail] = useState('');
   const [accessoMsg, setAccessoMsg] = useState('');
+  const [ritardoPer, setRitardoPer] = useState<string>('');   // id appuntamento in scelta ritardo
+  const [esitoAz, setEsitoAz] = useState('');
 
   const carica = () => {
     if (!t) { setErr(''); return; }
@@ -35,14 +40,48 @@ export default function CartellaPubblica() {
     } catch { setAccessoMsg('Servizio momentaneamente non disponibile.'); }
   };
 
+  const azione = async (path: string, appointmentId: string, extra: object = {}) => {
+    setEsitoAz('');
+    try {
+      const r = await api.post(`/public/cartella/${path}`, { t, appointmentId, ...extra });
+      setEsitoAz(r.data.message || 'Fatto');
+      setRitardoPer('');
+      carica();
+    } catch (e: any) {
+      setEsitoAz(e?.response?.data?.message || 'Operazione non riuscita');
+    }
+  };
+
   const annulla = async (id: string) => {
     if (!confirm('Vuoi annullare questo appuntamento?')) return;
-    await api.post('/public/cartella/annulla', { t, appointmentId: id });
-    carica();
+    azione('annulla', id);
   };
 
   const futuri = (data?.appuntamenti || []).filter((a: any) => new Date(a.data) > new Date() && a.stato !== 'annullato');
   const passati = (data?.appuntamenti || []).filter((a: any) => !(new Date(a.data) > new Date() && a.stato !== 'annullato'));
+  const focus = futuri.find((a: any) => a._id === focusId) || (focusId ? null : futuri[0]);
+
+  // Pannello azioni su un appuntamento (dal link WA o dal tasto sotto la riga)
+  const azioniAppuntamento = (a: any) => (
+    <div style={{ marginTop: 8 }}>
+      <div className="row wrap" style={{ gap: 8 }}>
+        {a.stato !== 'confermato' || a.ritardoMin > 0
+          ? <button className="btn sm" onClick={() => azione('conferma', a._id)}>✓ Confermo — arrivo puntuale</button>
+          : <span className="tag">✓ Confermato</span>}
+        <button className="btn alt sm" onClick={() => setRitardoPer(ritardoPer === a._id ? '' : a._id)}>🕐 Farò tardi</button>
+        <button className="btn danger sm" onClick={() => annulla(a._id)}>✗ Annulla</button>
+      </div>
+      {ritardoPer === a._id && (
+        <div className="row wrap" style={{ gap: 8, marginTop: 8 }}>
+          <span className="small">Di quanto?</span>
+          {RITARDI.map(m => (
+            <button key={m} className="btn alt sm" onClick={() => azione('ritardo', a._id, { minuti: m })}>+{m}′</button>
+          ))}
+        </div>
+      )}
+      {a.ritardoMin > 0 && <p className="small" style={{ marginTop: 6 }}>🕐 Ritardo segnalato: <b>+{a.ritardoMin}′</b></p>}
+    </div>
+  );
 
   return (
     <div className="site-shell">
@@ -70,17 +109,33 @@ export default function CartellaPubblica() {
               <p className="small">{data.cliente.firstName} {data.cliente.lastName} · {data.cliente.email}</p>
             </div>
 
+            {/* Link dal promemoria WhatsApp → pannello azioni in evidenza */}
+            {focus && (
+              <div className="mPanel" style={{ borderColor: 'var(--forest)' }}>
+                <h3>Il tuo appuntamento</h3>
+                <p>
+                  <strong>{focus.service?.nome || 'Appuntamento'}</strong><br />
+                  <span className="small">{fmtData(focus.data)}{focus.operator?.nome ? ` · ${focus.operator.nome}` : ''}</span>
+                </p>
+                {azioniAppuntamento(focus)}
+                {esitoAz && <p className="small" style={{ marginTop: 8 }}><b>{esitoAz}</b></p>}
+              </div>
+            )}
+            {esitoAz && !focus && <div className="mPanel"><b>{esitoAz}</b></div>}
+
             <div className="mPanel">
               <h3>Prossimi appuntamenti</h3>
               {futuri.length === 0 && <div className="empty"><b>Nessun appuntamento in programma</b><Link to="/" style={{ color: 'var(--forest)', fontWeight: 700 }}>Prenota ora →</Link></div>}
               {futuri.map((a: any) => (
-                <div key={a._id} className="row" style={{ padding: '10px 0', borderBottom: '1px solid var(--line)' }}>
-                  <div className="grow">
-                    <strong>{a.service?.nome}</strong><br />
-                    <span className="small">{fmtData(a.data)}</span>
+                <div key={a._id} style={{ padding: '10px 0', borderBottom: '1px solid var(--line)' }}>
+                  <div className="row">
+                    <div className="grow">
+                      <strong>{a.service?.nome}</strong><br />
+                      <span className="small">{fmtData(a.data)}</span>
+                    </div>
+                    <span className={`tag ${TAG[a.stato]?.c || ''}`}>{TAG[a.stato]?.t || a.stato}</span>
                   </div>
-                  <span className={`tag ${TAG[a.stato]?.c || ''}`}>{TAG[a.stato]?.t || a.stato}</span>
-                  <button className="btn danger sm" onClick={() => annulla(a._id)}>Annulla</button>
+                  {azioniAppuntamento(a)}
                 </div>
               ))}
             </div>

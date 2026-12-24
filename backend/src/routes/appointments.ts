@@ -140,9 +140,16 @@ router.patch('/:id', requirePower('appuntamenti'), async (req, res) => {
       occupa: { da: conflitto.data, a: conflitto.fine },
     });
   }
+  const spostato = nuovoInizio.getTime() !== app.data.getTime();
   app.data = nuovoInizio;
   app.fine = nuovaFine;
   app.operator = nuovoOp as any;
+  // Orario spostato → nuovo promemoria WhatsApp e risposta cliente azzerata
+  if (spostato || req.body.forzaPromemoria) {
+    app.promemoriaInviato = false;
+    app.ritardoMin = 0;
+    app.rispostaCliente = { tipo: '', il: undefined } as any;
+  }
   if (reparto) app.reparto = reparto;
   if (note !== undefined) app.note = note;
   if (prezzo !== undefined) app.prezzo = prezzo;

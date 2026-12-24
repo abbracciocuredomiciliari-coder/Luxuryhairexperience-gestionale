@@ -258,9 +258,9 @@ export default function TouchAppuntamenti() {
                     <div key={a._id} className={`tappt ${TAG[a.stato]?.c || ''}${h < 50 ? ' short' : ''}`} style={{ top, height: h }}
                       onClick={e => { e.stopPropagation(); setSel(a); setVediTel(false); }}>
                       {h < 50
-                        ? <b>{fmtOra(a.data)} {a.client?.firstName} — {a.service?.nome || a.note || '—'}{sovra(a) ? ' ↔' : ''}</b>
+                        ? <b>{fmtOra(a.data)} {a.client?.firstName} — {a.service?.nome || a.note || '—'}{sovra(a) ? ' ↔' : ''}{a.ritardoMin > 0 ? ` 🕐+${a.ritardoMin}′` : ''}</b>
                         : <><b>{a.client?.firstName} {a.client?.lastName}</b>
-                          <small>{fmtOra(a.data)} · {a.service?.nome || a.note || 'Da definire'}{sovra(a) ? ' ↔' : ''}</small></>}
+                          <small>{fmtOra(a.data)} · {a.service?.nome || a.note || 'Da definire'}{sovra(a) ? ' ↔' : ''}{a.ritardoMin > 0 ? ` · 🕐+${a.ritardoMin}′` : ''}</small></>}
                     </div>
                   );
                 })}
@@ -278,7 +278,7 @@ export default function TouchAppuntamenti() {
               {delGiorno(g).map(a => (
                 <div key={a._id} className={`tappt mini ${TAG[a.stato]?.c || ''}`}
                   onClick={e => { e.stopPropagation(); setGiorno(dstr(g)); setVista('giorno'); setSel(a); setVediTel(false); }}>
-                  <b>{fmtOra(a.data)} {a.client?.firstName}</b>
+                  <b>{fmtOra(a.data)} {a.client?.firstName}{a.ritardoMin > 0 ? ` 🕐+${a.ritardoMin}′` : ''}</b>
                   <small>{a.operator?.nome || '?'} · {a.service?.nome || a.note || '—'}</small>
                 </div>
               ))}
@@ -315,6 +315,7 @@ export default function TouchAppuntamenti() {
               <span className={`tag-${TAG[sel.stato]?.c === 'wait' ? 'wait' : TAG[sel.stato]?.c === 'off' ? 'off' : TAG[sel.stato]?.c === 'done' ? 'grey' : 'sage'}`}>{TAG[sel.stato]?.t || sel.stato}</span>
               {sel.service && <span className="tag alt">{sel.service.nome} · €{(sel.prezzo || sel.service?.prezzoCent / 100 || 0).toFixed(2)}</span>}
               {sovra(sel) && <span className="tag-wait">↔ sovrapposto (posa)</span>}
+              {sel.ritardoMin > 0 && <span className="tag-wait">🕐 arriva ~+{sel.ritardoMin}′</span>}
             </div>
             {sel.note && <p className="muted small">📝 {sel.note}</p>}
 

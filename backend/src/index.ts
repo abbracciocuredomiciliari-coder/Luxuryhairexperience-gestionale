@@ -26,6 +26,9 @@ import passkeyRoutes from './routes/passkey';
 import statsRoutes from './routes/stats';
 import cardRoutes from './routes/cards';
 import { avviaJobCompleanni } from './jobs/compleanni';
+import { avviaJobPromemorie } from './jobs/promemorie';
+import { avviaWhatsApp } from './services/whatsapp';
+import whatsappRoutes from './routes/whatsapp';
 
 const app = express();
 const PORT = Number(process.env.PORT || 4100);
@@ -58,11 +61,14 @@ app.use('/api/notifications', notificationRoutes);
 app.use('/api/passkey', passkeyRoutes);
 app.use('/api/stats', statsRoutes);
 app.use('/api/cards', cardRoutes);
+app.use('/api/whatsapp', whatsappRoutes);
 app.use('/uploads', express.static(path.join(__dirname, '..', 'uploads')));
 
 connectDB()
   .then(() => {
     avviaJobCompleanni(); // auguri automatici + buono piega gratuita
+    avviaWhatsApp();      // ponte WhatsApp (numero salone, dispositivo collegato)
+    avviaJobPromemorie(); // promemoria WhatsApp ~1h prima dell'appuntamento
     app.listen(PORT, () => console.log(`API Luxury Gestionale su porta ${PORT}`));
   })
   .catch((err) => { console.error('Errore connessione MongoDB:', err.message); process.exit(1); });

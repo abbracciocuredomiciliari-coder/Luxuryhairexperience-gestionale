@@ -15,7 +15,7 @@ router.get('/recenti', async (req, res) => {
     ? new Date(dopoParam)
     : new Date(Date.now() - 24 * 3600 * 1000);
 
-  const [ordini, appuntamenti] = await Promise.all([
+  const [ordini, appuntamenti, risposte] = await Promise.all([
     Order.find({ origine: 'sito', createdAt: { $gt: dopo }, stato: { $ne: 'annullato' } })
       .populate('client', 'firstName lastName')
       .sort({ createdAt: -1 }).limit(50).lean(),
@@ -24,6 +24,12 @@ router.get('/recenti', async (req, res) => {
       .populate('service', 'nome')
       .populate('operator', 'nome')
       .sort({ createdAt: -1 }).limit(50).lean(),
+    // Risposte dal link WhatsApp (conferma / ritardo / annulla) — il salone
+    // le vede come popup come le nuove prenotazioni
+    Appointment.find({ 'rispostaCliente.il': { $gt: dopo } })
+      .populate('client', 'firstName lastName')
+      .populate('service', 'nome')
+      .sort({ 'rispostaCliente.il': -1 }).limit(50).lean(),
   ]);
 
   res.json({
@@ -49,6 +55,17 @@ router.get('/recenti', async (req, res) => {
       operatore: (a.operator as any)?.nome || '',
       data: a.data, fine: a.fine,
       createdAt: a.createdAt,
+    })),
+    risposte: risposte.map(a => ({
+      id: String(a._id),
+      cliente: (a.client as any)?.firstName
+        ? `${(a.client as any).firstName} ${(a.client as any).lastName}`.trim()
+        : 'Cliente',
+      servizio: (a.service as any)?.nome || '',
+      data: a.data,
+      tipo: a.rispostaCliente?.tipo,
+      ritardoMin: a.ritardoMin || 0,
+      il: a.rispostaCliente?.il,
     })),
   });
 });

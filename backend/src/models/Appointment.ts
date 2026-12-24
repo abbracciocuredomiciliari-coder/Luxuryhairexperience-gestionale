@@ -20,6 +20,12 @@ const appointmentSchema = new mongoose.Schema({
   prezzo: { type: Number, default: 0 },             // prezzo pattuito (può differire dal listino)
   sale: { type: mongoose.Schema.Types.ObjectId, ref: 'Sale', default: null }, // vendita d'incasso collegata
   promemoriaInviato: { type: Boolean, default: false },
+  // Risposta dal link WhatsApp: conferma / ritardo (+N min) / annulla
+  ritardoMin: { type: Number, default: 0 },
+  rispostaCliente: {
+    tipo: { type: String, enum: ['', 'conferma', 'ritardo', 'annulla'], default: '' },
+    il: { type: Date },
+  },
   createdAt: { type: Date, default: Date.now },
 });
 

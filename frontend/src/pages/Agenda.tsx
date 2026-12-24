@@ -308,6 +308,7 @@ export default function Agenda() {
               {delGiorno(giorno).filter(a => a.operator?._id === o._id || a.operator === o._id).map(a => (
                 <div key={a._id} className={`appt ${TAG[a.stato]?.c || ''}`} onClick={() => setSel(a)}>
                   <b>{fmtOra(a.data)}–{fmtOra(a.fine)}</b>{sovra(a) && <span title="Sovrapposto ad altro appuntamento (tempo tecnico)"> ↔</span>}
+                  {a.ritardoMin > 0 && <span style={{ color: '#b45309' }} title={`La cliente arriva ~${a.ritardoMin}' tardi`}> 🕐+{a.ritardoMin}′</span>}
                   {a.client?.firstName} {a.client?.lastName}
                   <small>{a.service?.nome || a.note || 'Da definire'}</small>
                 </div>
@@ -318,7 +319,7 @@ export default function Agenda() {
             <div className="opname">Salone<small>senza operatore</small></div>
             {senzaOp.map(a => (
               <div key={a._id} className={`appt ${TAG[a.stato]?.c || ''}`} onClick={() => setSel(a)}>
-                <b>{fmtOra(a.data)}</b>
+                <b>{fmtOra(a.data)}</b>{a.ritardoMin > 0 && <span style={{ color: '#b45309' }} title={`La cliente arriva ~${a.ritardoMin}' tardi`}> 🕐+{a.ritardoMin}′</span>}
                 {a.client?.firstName} {a.client?.lastName}
                 <small>{a.service?.nome || a.note || 'Da definire'}</small>
               </div>
@@ -336,7 +337,7 @@ export default function Agenda() {
               <div className="numero">{g.getDate()}</div>
               {delGiorno(g).map(a => (
                 <div key={a._id} className={`appt ${TAG[a.stato]?.c || ''}`} onClick={() => setSel(a)}>
-                  <b>{fmtOra(a.data)}–{fmtOra(a.fine)} {a.operator?.nome || '?'}</b>
+                  <b>{fmtOra(a.data)}–{fmtOra(a.fine)} {a.operator?.nome || '?'}</b>{a.ritardoMin > 0 && <span style={{ color: '#b45309' }}> 🕐+{a.ritardoMin}′</span>}
                   {a.client?.firstName}
                   <small>{a.service?.nome || a.note || 'Da definire'}</small>
                 </div>
@@ -358,7 +359,7 @@ export default function Agenda() {
               {delGiorno(g).map(a => (
                 <div key={a._id} className={`appt mini ${TAG[a.stato]?.c || ''}`}
                   onClick={e => { e.stopPropagation(); setSel(a); }}>
-                  <b>{fmtOra(a.data)}–{fmtOra(a.fine)}</b> {a.client?.firstName} {a.operator?.nome ? `· ${a.operator.nome}` : ''}
+                  <b>{fmtOra(a.data)}–{fmtOra(a.fine)}</b>{a.ritardoMin > 0 ? ` 🕐+${a.ritardoMin}′` : ''} {a.client?.firstName} {a.operator?.nome ? `· ${a.operator.nome}` : ''}
                 </div>
               ))}
             </div>

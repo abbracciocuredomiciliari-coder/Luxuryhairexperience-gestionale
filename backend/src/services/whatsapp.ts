@@ -1,0 +1,136 @@
+import path from 'path';
+import fs from 'fs';
+import crypto from 'crypto';
+import QRCode from 'qrcode';
+
+// Ponte WhatsApp del salone: il numero del salone si accoppia a questo servizio
+// come "dispositivo collegato" (Baileys = protocollo WhatsApp Web, nessun
+// browser). La sessione resta in wa-auth/ — sopravvive ai deploy e ai restart.
+//
+// ATTENZIONE: canale non ufficiale — WhatsApp può scollegare/bannare il numero.
+// I promemorie partono solo quando stato === 'online'.
+//
+// .env opzionali:
+//   WA_AUTH_DIR   cartella sessione (default <backend>/wa-auth)
+//   WA_DISABILITA=1   spegne il ponte (niente connessione, niente promemorie)
+
+const AUTH_DIR = process.env.WA_AUTH_DIR || path.join(__dirname, '..', '..', 'wa-auth');
+const SPENTO = process.env.WA_DISABILITA === '1';
+
+export type WaStato = 'spento' | 'avvio' | 'attesa_qr' | 'online' | 'caduto' | 'scollegato';
+let stato: WaStato = SPENTO ? 'spento' : 'avvio';
+let qrCorrente = '';
+let sock: any = null;
+let tentativo = 0;
+let timerRiconn: ReturnType<typeof setTimeout> | null = null;
+
+// Il backend è CommonJS mentre Baileys è ESM-only: import dinamico via Function.
+const importEsm = (m: string): Promise<any> => (new Function('m', 'return import(m)'))(m);
+
+export const waStato = () => ({ stato, qr: stato === 'attesa_qr' ? qrCorrente : '' });
+export const waAttivo = () => stato === 'online' && !!sock;
+
+// Numero italiano → jid WhatsApp. Accetta "3933152715", "+39 333 1234567",
+// "0039 333..." e rifiuta numeri non plausibili.
+export const waJid = (tel: string): string | null => {
+  let n = String(tel || '').replace(/\D/g, '');
+  if (n.startsWith('00')) n = n.slice(2);
+  if (!n.startsWith('39') && n.startsWith('3')) n = '39' + n;
+  return n.length >= 11 && n.length <= 13 ? `${n}@s.whatsapp.net` : null;
+};
+
+async function connetti() {
+  const B = await importEsm('@whiskeysockets/baileys');
+  const { state, saveCreds } = await B.useMultiFileAuthState(AUTH_DIR);
+  let version;
+  try {
+    ({ version } = await B.fetchLatestBaileysVersion());
+  } catch {
+    version = [2, 3000, 1027934701]; // fallback noto — il fetch può fallire offline
+  }
+  const P = await importEsm('pino');
+  const logger = P.default({ level: 'warn' });
+
+  sock = B.makeWASocket({
+    version,
+    logger,
+    auth: state,
+    browser: ['Luxury Gestionale', 'Chrome', '1.0'],
+    emitOwnEvents: false,
+    markOnlineOnConnect: false,
+  });
+
+  sock.ev.on('creds.update', saveCreds);
+  sock.ev.on('connection.update', (u: any) => {
+    const { connection, lastDisconnect, qr } = u || {};
+    if (qr) { qrCorrente = qr; stato = 'attesa_qr'; }
+    if (connection === 'open') {
+      stato = 'online'; qrCorrente = ''; tentativo = 0;
+      console.log('[whatsapp] numero del salone collegato — promemorie attivi');
+    }
+    if (connection === 'close') {
+      sock = null;
+      const code = lastDisconnect?.error?.output?.statusCode;
+      const loggedOut = code === B.DisconnectReason.loggedOut || code === 401;
+      if (loggedOut) {
+        stato = 'scollegato'; qrCorrente = '';
+        console.log('[whatsapp] sessione revocata — serve nuova scansione QR (pagina WhatsApp)');
+        return; // niente riconnessione: va ri-accoppiato
+      }
+      stato = 'caduto';
+      const attesa = Math.min(5000 * ++tentativo, 60000);
+      console.log(`[whatsapp] connessione caduta — riprovo tra ${attesa / 1000}s`);
+      timerRiconn = setTimeout(() => connetti().catch(e => console.error('[whatsapp] riconnessione:', e.message)), attesa);
+    }
+  });
+}
+
+export async function avviaWhatsApp() {
+  if (SPENTO) { console.log('[whatsapp] disabilitato (WA_DISABILITA=1)'); return; }
+  try {
+    fs.mkdirSync(AUTH_DIR, { recursive: true });
+    await connetti();
+  } catch (e: any) {
+    stato = 'caduto';
+    console.error('[whatsapp] avvio fallito:', e.message);
+  }
+}
+
+// Invio testo. Lancia errore se non collegato o numero non valido.
+export async function waInvia(telefono: string, testo: string): Promise<void> {
+  if (!waAttivo()) throw new Error('WhatsApp non collegato (stato: ' + stato + ')');
+  const jid = waJid(telefono);
+  if (!jid) throw new Error('Numero non valido: ' + telefono);
+  await sock.sendMessage(jid, { text: testo });
+}
+
+export async function waQrPng(): Promise<string> {
+  return qrCorrente ? QRCode.toDataURL(qrCorrente, { width: 320, margin: 1 }) : '';
+}
+
+// Scollega il numero e ripulisce la sessione → al prossimo avvio serve nuovo QR.
+export async function waDisconnetti(): Promise<void> {
+  try { await sock?.logout(); } catch { /* già giù */ }
+  try { sock?.end?.(); } catch { /* noop */ }
+  sock = null;
+  if (timerRiconn) clearTimeout(timerRiconn);
+  try { fs.rmSync(AUTH_DIR, { recursive: true, force: true }); } catch { /* noop */ }
+  stato = 'scollegato'; qrCorrente = '';
+}
+
+// Forza una riconnessione (dopo scollega → rigenera il QR per nuovo pairing).
+export async function waRiavvia(): Promise<void> {
+  if (timerRiconn) clearTimeout(timerRiconn);
+  try { sock?.end?.(); } catch { /* noop */ }
+  sock = null; stato = 'avvio'; qrCorrente = ''; tentativo = 0;
+  await connetti();
+}
+
+// Token link cartella: riusa quello del cliente se valido, altrimenti lo ruota.
+export function assicuraTokenCartella(client: any): string {
+  if (!client.accessToken || !client.accessTokenScade || client.accessTokenScade < new Date()) {
+    client.accessToken = crypto.randomBytes(24).toString('hex');
+    client.accessTokenScade = new Date(Date.now() + 30 * 24 * 3600 * 1000);
+  }
+  return client.accessToken;
+}

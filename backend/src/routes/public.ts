@@ -207,8 +207,53 @@ router.post('/cartella/annulla', async (req, res) => {
   if (!app) return res.status(404).json({ message: 'Appuntamento non trovato' });
   if (app.data < new Date()) return res.status(400).json({ message: 'Non puoi annullare un appuntamento passato' });
   app.stato = 'annullato';
+  app.rispostaCliente = { tipo: 'annulla', il: new Date() } as any;
   await app.save();
   res.json({ message: 'Appuntamento annullato' });
+});
+
+// POST /api/public/cartella/conferma — dal link del promemoria WhatsApp:
+// la cliente conferma l'arrivo (→ stato 'confermato', badge in agenda).
+router.post('/cartella/conferma', async (req, res) => {
+  const { t, appointmentId } = req.body || {};
+  const client = await Client.findOne({ accessToken: t || '' });
+  if (!client || !client.accessTokenScade || client.accessTokenScade < new Date()) {
+    return res.status(401).json({ message: 'Link scaduto' });
+  }
+  const app = mongoose.isValidObjectId(appointmentId)
+    ? await Appointment.findOne({ _id: appointmentId, client: client._id })
+    : null;
+  if (!app) return res.status(404).json({ message: 'Appuntamento non trovato' });
+  if (app.stato === 'annullato') return res.status(400).json({ message: 'Appuntamento annullato' });
+  app.stato = 'confermato';
+  app.ritardoMin = 0;
+  app.rispostaCliente = { tipo: 'conferma', il: new Date() } as any;
+  await app.save();
+  res.json({ message: 'Appuntamento confermato — ti aspettiamo!' });
+});
+
+// POST /api/public/cartella/ritardo — "faccio tardi": conferma + avviso di
+// N minuti di ritardo (badge 🕐 +N' sull'appuntamento in agenda).
+router.post('/cartella/ritardo', async (req, res) => {
+  const { t, appointmentId, minuti } = req.body || {};
+  const min = Number(minuti);
+  if (![10, 15, 20, 30, 45, 60].includes(min)) {
+    return res.status(400).json({ message: 'Ritardo non valido' });
+  }
+  const client = await Client.findOne({ accessToken: t || '' });
+  if (!client || !client.accessTokenScade || client.accessTokenScade < new Date()) {
+    return res.status(401).json({ message: 'Link scaduto' });
+  }
+  const app = mongoose.isValidObjectId(appointmentId)
+    ? await Appointment.findOne({ _id: appointmentId, client: client._id })
+    : null;
+  if (!app) return res.status(404).json({ message: 'Appuntamento non trovato' });
+  if (app.stato === 'annullato') return res.status(400).json({ message: 'Appuntamento annullato' });
+  if (app.stato === 'confermato' || app.stato === 'prenotato') app.stato = 'confermato';
+  app.ritardoMin = min;
+  app.rispostaCliente = { tipo: 'ritardo', il: new Date() } as any;
+  await app.save();
+  res.json({ message: `Grazie! Abbiamo segnato ${min} minuti di ritardo — ti aspettiamo.` });
 });
 
 // ── Shop online ──────────────────────────────────────────────────

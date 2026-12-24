@@ -19,7 +19,7 @@ const euro = (c: number) => `€ ${(c / 100).toFixed(2)}`;
 const dataIt = (d: string) => new Date(d).toLocaleDateString('it-IT', { weekday: 'short', day: 'numeric', month: 'short' });
 const oraIt = (d: string) => new Date(d).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
 
-interface Notif { tipo: 'ordine' | 'prenotazione'; id: string; titolo: string; dettaglio: string; extra?: string }
+interface Notif { tipo: 'ordine' | 'prenotazione' | 'risposta'; id: string; titolo: string; dettaglio: string; extra?: string }
 
 export default function NotifichePopup() {
   const [nuove, setNuove] = useState<Notif[]>([]);
@@ -52,6 +52,19 @@ export default function NotifichePopup() {
           dettaglio: `${a.cliente} · ${dataIt(a.data)} ${oraIt(a.data)}–${oraIt(a.fine)} · ${a.operatore}`,
         });
       }
+      // Risposte dal link promemoria WhatsApp: conferma / ritardo / annulla
+      for (const rp of r.data.risposte || []) {
+        const id = `r_${rp.id}_${rp.tipo}`;
+        if (v.has(id)) continue;
+        const icona = rp.tipo === 'conferma' ? '✓' : rp.tipo === 'ritardo' ? '🕐' : '✗';
+        const cosa = rp.tipo === 'conferma' ? 'ha confermato' : rp.tipo === 'ritardo' ? `arriva ~+${rp.ritardoMin}' tardi` : 'ha ANNULLATO';
+        lista.push({
+          tipo: 'risposta', id,
+          titolo: `${rp.cliente} ${cosa}`,
+          dettaglio: `${rp.servizio} · ${dataIt(rp.data)} ${oraIt(rp.data)}`,
+          extra: rp.tipo === 'annulla' ? 'La fascia si è liberata' : undefined,
+        });
+      }
       setNuove(lista);
       if (lista.length) setAperto(true);
     } catch { /* offline / token scaduto: riprova al prossimo giro */ }
@@ -73,6 +86,7 @@ export default function NotifichePopup() {
 
   const nOrd = nuove.filter(n => n.tipo === 'ordine').length;
   const nPren = nuove.filter(n => n.tipo === 'prenotazione').length;
+  const nRisp = nuove.filter(n => n.tipo === 'risposta').length;
   if (!nuove.length) return null;
 
   return (
@@ -89,13 +103,15 @@ export default function NotifichePopup() {
             <h3>🔔 Novità dal sito</h3>
             <p className="small muted">
               {nOrd > 0 && `${nOrd} ordin${nOrd === 1 ? 'e' : 'i'}`}
-              {nOrd > 0 && nPren > 0 && ' · '}
+              {nOrd > 0 && (nPren > 0 || nRisp > 0) && ' · '}
               {nPren > 0 && `${nPren} prenotazion${nPren === 1 ? 'e' : 'i'}`}
+              {nPren > 0 && nRisp > 0 && ' · '}
+              {nRisp > 0 && `${nRisp} rispost${nRisp === 1 ? 'a' : 'e'} WhatsApp`}
             </p>
             <div className="notif-list">
               {nuove.map(n => (
                 <div key={n.id} className={`notif-item ${n.tipo}`}>
-                  <strong>{n.tipo === 'ordine' ? '🛍' : '◷'} {n.titolo}</strong>
+                  <strong>{n.tipo === 'ordine' ? '🛍' : n.tipo === 'risposta' ? '💬' : '◷'} {n.titolo}</strong>
                   <div className="small">{n.dettaglio}</div>
                   {n.extra && <div className="small"><b>{n.extra}</b></div>}
                 </div>

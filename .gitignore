@@ -13,3 +13,5 @@ stampante-rt.zip
 deploy-pkg.tar.gz
 dump-migration/
 nul
+wa-auth/
+backend/wa-auth/
