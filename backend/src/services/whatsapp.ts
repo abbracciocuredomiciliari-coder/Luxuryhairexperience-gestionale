@@ -120,17 +120,17 @@ export async function avviaWhatsApp() {
 }
 
 // Invio testo. Lancia errore se non collegato o numero non valido.
-// WhatsApp ha migrato gli account a indirizzo LID: l'invio al jid telefono
-// (@s.whatsapp.net) viene rifiutato con bad-request → risolvo prima il LID.
+// Baileys 7 gestisce internamente la mappatura numero↔LID: si invia SEMPRE
+// al jid telefono (@s.whatsapp.net) — mandare diretto al @lid bypassa la
+// sessione e il destinatario resta su 'in attesa del messaggio'.
+// onWhatsApp serve solo a validare il numero e scaldare la mappatura LID.
 export async function waInvia(telefono: string, testo: string): Promise<void> {
   if (!waAttivo()) throw new Error('WhatsApp non collegato (stato: ' + stato + ')');
   const jid = waJid(telefono);
   if (!jid) throw new Error('Numero non valido: ' + telefono);
-  let dest = jid;
   const [chk] = await sock.onWhatsApp(jid).catch(() => [null]);
   if (chk && chk.exists === false) throw new Error('Numero non registrato su WhatsApp');
-  if (chk?.lid) dest = chk.lid;
-  await sock.sendMessage(dest, { text: testo });
+  await sock.sendMessage(jid, { text: testo });
 }
 
 export async function waQrPng(): Promise<string> {
