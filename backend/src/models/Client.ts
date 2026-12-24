@@ -33,6 +33,7 @@ const clientSchema = new mongoose.Schema({
     anno: { type: Number, default: 0 },
     codice: { type: String, default: '' },
     emailInviata: { type: Boolean, default: false },
+    whatsappInviata: { type: Boolean, default: false },
     utilizzato: { type: Boolean, default: false },
     utilizzatoIl: { type: Date },
   },

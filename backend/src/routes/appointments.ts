@@ -7,6 +7,7 @@ import Sale from '../models/Sale';
 import CashMovement from '../models/CashMovement';
 import { requireAuth, isElevated, requirePower, opAttivo } from '../middleware/auth';
 import { operatoreOccupato } from '../utils/agenda';
+import { waConfermaPrenotazione } from '../services/whatsapp';
 
 const router = Router();
 router.use(requireAuth);
@@ -107,6 +108,8 @@ router.post('/', requirePower('appuntamenti'), async (req, res) => {
     note, data: inizio, fine, origine: 'interno',
     prezzo: prezzo ?? service?.prezzo ?? 0,
   });
+  // Conferma WhatsApp alla cliente (copre chi non ha email) — non blocca la risposta
+  waConfermaPrenotazione(client, app, service?.nome || 'appuntamento', operatorDoc?.nome || '');
   res.status(201).json(await maschera(req, await app.populate(POPULATE)));
 });
 

@@ -10,6 +10,7 @@ import Order from '../models/Order';
 import SiteMedia from '../models/SiteMedia';
 import { slotOperatore, operatoriReparto, operatoreOccupato } from '../utils/agenda';
 import { mailPrenCliente, mailPrenSalone, mailOrdCliente, mailOrdSalone, mailLinkCartella } from '../utils/mailer';
+import { waConfermaPrenotazione } from '../services/whatsapp';
 
 const router = Router();
 
@@ -159,6 +160,8 @@ router.post('/prenota', async (req, res) => {
     cliente: nomeCliente, email: mail, telefono: client.phone || phone || '',
     servizio: service.nome, operatore: operatore.nome, data: inizio, fine,
   });
+  // Conferma WhatsApp: affianca la mail e copre chi non la controlla
+  waConfermaPrenotazione(client, app, service.nome, operatore.nome);
   res.status(201).json({
     prenotazione: {
       id: String(app._id),
@@ -170,7 +173,9 @@ router.post('/prenota', async (req, res) => {
       stato: app.stato,
     },
     linkCartella,
-    messaggio: 'Prenotazione registrata. Ti invieremo conferma e promemoria via email.',
+    messaggio: client.phone
+      ? 'Prenotazione registrata. Conferma e promemoria via email e WhatsApp.'
+      : 'Prenotazione registrata. Ti invieremo conferma e promemoria via email.',
   });
 });
 

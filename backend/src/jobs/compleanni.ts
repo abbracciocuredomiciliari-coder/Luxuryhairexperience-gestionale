@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import Client from '../models/Client';
 import { mailAuguriCompleanno, mailAttiva } from '../utils/mailer';
+import { waAuguriCompleanno } from '../services/whatsapp';
 
 // Auguri di compleanno automatici: ogni giorno (dalle 8:00) cerca le clienti
 // che compiono gli anni oggi e con email registrata → genera il buono
@@ -19,13 +20,13 @@ export async function inviaAuguriOggi(): Promise<{ trovate: number; inviate: num
     const d = new Date(c.birthDate!);
     return d.getMonth() + 1 === m && d.getDate() === g;
   });
-  let inviate = 0;
+  let inviate = 0, inviateWa = 0;
   for (const c of delGiorno) {
     c.buonoCompleanno = {
       ...(c.buonoCompleanno as any),
       anno: a,
       codice: `LUX-PIEGA-${crypto.randomBytes(3).toString('hex').toUpperCase()}`,
-      emailInviata: false, utilizzato: false, utilizzatoIl: undefined,
+      emailInviata: false, whatsappInviata: false, utilizzato: false, utilizzatoIl: undefined,
     } as any;
     if (c.email && mailAttiva()) {
       try {
@@ -34,9 +35,14 @@ export async function inviaAuguriOggi(): Promise<{ trovate: number; inviate: num
         inviate++;
       } catch { /* log già nel mailer */ }
     }
+    // Auguri WhatsApp: arriva a chi non ha email (la maggior parte delle clienti)
+    if (c.phone && await waAuguriCompleanno(c)) {
+      (c.buonoCompleanno as any).whatsappInviata = true;
+      inviateWa++;
+    }
     await c.save();
   }
-  if (delGiorno.length) console.log(`[compleanni] ${delGiorno.length} compleanni oggi — email inviate: ${inviate}${mailAttiva() ? '' : ' (SMTP non configurato)'}`);
+  if (delGiorno.length) console.log(`[compleanni] ${delGiorno.length} compleanni oggi — email inviate: ${inviate}${mailAttiva() ? '' : ' (SMTP non configurato)'} · whatsapp: ${inviateWa}`);
   return { trovate: delGiorno.length, inviate };
 }
 

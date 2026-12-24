@@ -165,3 +165,58 @@ export function assicuraTokenCartella(client: any): string {
   }
   return client.accessToken;
 }
+
+// ── Messaggi automatici (conferma prenotazione, auguri) ──────────
+
+const SITE = process.env.PUBLIC_SITE_URL || 'https://www.luxuryhairexperience.it';
+const giornoIt = (d: Date) => d.toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' });
+const oraIt = (d: Date) => d.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
+
+// Link magico alla cartella pubblica (con appuntamento evidenziato se passato).
+const linkCartella = async (client: any, appId?: any): Promise<string> => {
+  assicuraTokenCartella(client);
+  await client.save();
+  return `${SITE}/cartella?t=${client.accessToken}${appId ? `&a=${appId}` : ''}`;
+};
+
+// Conferma di prenotazione — affianca la mail del sito e copre le clienti
+// senza email (la maggior parte lascia solo il telefono). Fire-and-forget:
+// il chiamante non attende e gli errori restano solo nel log.
+export async function waConfermaPrenotazione(client: any, app: any, servizio: string, operatore?: string): Promise<void> {
+  try {
+    if (!waAttivo() || !client?.phone) return;
+    const link = await linkCartella(client, app?._id);
+    const testo =
+      `Ciao ${client.firstName}! ✂️ La tua prenotazione da *Luxury Hair Experience* è registrata\n\n` +
+      `📅 ${giornoIt(new Date(app.data))} alle ${oraIt(new Date(app.data))}\n` +
+      `💇 ${servizio}${operatore ? ` — con ${operatore}` : ''}` +
+      (app.prezzo ? `\n💶 € ${(app.prezzo / 100).toFixed(2).replace('.', ',')}` : '') +
+      `\n\nDa qui puoi confermare, avvisare di un ritardo o annullare (un tocco):\n${link}`;
+    await waInvia(client.phone, testo);
+    console.log(`[whatsapp] conferma prenotazione → ${client.firstName} ${client.lastName}`);
+  } catch (e: any) {
+    console.error(`[whatsapp] conferma fallita per ${client?.phone}:`, e.message);
+  }
+}
+
+// Auguri + buono "piega gratuita" via WhatsApp — stesso regalo della mail
+// di compleanno, ma arriva anche a chi non ha lasciato l'email.
+export async function waAuguriCompleanno(client: any): Promise<boolean> {
+  try {
+    if (!waAttivo() || !client?.phone) return false;
+    const link = await linkCartella(client);
+    const testo =
+      `Tantissimi auguri ${client.firstName}! 🎂✨\n` +
+      `Lo staff di *Luxury Hair Experience* ti abbraccia!\n\n` +
+      `Per festeggiare ti regaliamo una *PIEGA GRATUITA* 🎁\n` +
+      `Codice buono: *${client.buonoCompleanno?.codice || '—'}*\n\n` +
+      `Mostra il codice in cassa — vale entro il mese del tuo compleanno.\n` +
+      `Lo trovi sempre nella tua cartella personale:\n${link}`;
+    await waInvia(client.phone, testo);
+    console.log(`[whatsapp] auguri+buono → ${client.firstName} ${client.lastName}`);
+    return true;
+  } catch (e: any) {
+    console.error(`[whatsapp] auguri falliti per ${client?.phone}:`, e.message);
+    return false;
+  }
+}
