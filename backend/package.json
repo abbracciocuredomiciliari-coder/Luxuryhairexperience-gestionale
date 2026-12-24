@@ -10,7 +10,7 @@
     "seed": "tsx src/seed.ts"
   },
   "dependencies": {
-    "@whiskeysockets/baileys": "^6.7.22",
+    "@whiskeysockets/baileys": "^7.2.4",
     "adm-zip": "^0.5.16",
     "bcryptjs": "^2.4.3",
     "cors": "^2.8.5",
