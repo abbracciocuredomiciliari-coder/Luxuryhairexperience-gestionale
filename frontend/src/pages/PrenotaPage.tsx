@@ -89,7 +89,7 @@ export default function PrenotaPage() {
 
       <div className="site-hero">
         <h1>Prenota il tuo appuntamento</h1>
-        <p>Scegli il servizio, il giorno e l'orario: la prenotazione entra direttamente nell'agenda del salone. Con la tua email accedi anche alla tua cartella personale.</p>
+        <p>Scegli il servizio, il giorno e l'orario: la prenotazione entra direttamente nell'agenda del salone e ti arriva conferma su WhatsApp.</p>
         <div className="promo-banner">🎄 <b>Regalo di Natale, fino alla Befana:</b> <b>BALAYAGE + REBONDING + PIEGA a 100€</b> · Botox Hair + piega a 36€ · Rebonding a 32€ · −10% sull'abbigliamento in negozio · a dicembre aperti anche la domenica!</div>
         <div className="step-pills">
           {STEPS.map((s, i) => <span key={s} className={`pill ${step > i + 1 || step === i + 1 ? 'done' : ''}`}>{i + 1} · {s}</span>)}
@@ -177,8 +177,8 @@ export default function PrenotaPage() {
             <div className="formgrid">
               <div className="field"><span>Nome *</span><input value={dati.firstName} onChange={e => setDati({ ...dati, firstName: e.target.value })} /></div>
               <div className="field"><span>Cognome</span><input value={dati.lastName} onChange={e => setDati({ ...dati, lastName: e.target.value })} /></div>
-              <div className="field"><span>Email * (per conferma e accesso alla tua cartella)</span><input type="email" value={dati.email} onChange={e => setDati({ ...dati, email: e.target.value })} /></div>
-              <div className="field"><span>Telefono</span><input value={dati.phone} onChange={e => setDati({ ...dati, phone: e.target.value })} /></div>
+              <div className="field"><span>Telefono * (conferma e promemoria su WhatsApp)</span><input type="tel" value={dati.phone} onChange={e => setDati({ ...dati, phone: e.target.value })} placeholder="Es. 333 123 4567" /></div>
+              <div className="field"><span>Email (facoltativa — per accedere alla tua cartella)</span><input type="email" value={dati.email} onChange={e => setDati({ ...dati, email: e.target.value })} /></div>
               <div className="field wide"><span>{servizio._id === 'generico' ? 'Cosa ti serve? *' : 'Note per il salone'}</span>
                 <input value={dati.note} onChange={e => setDati({ ...dati, note: e.target.value })}
                   placeholder={servizio._id === 'generico' ? 'Es. extension, trattamento particolare, cerimonia…' : 'Allergie, preferenze, richieste particolari…'} /></div>
@@ -191,7 +191,7 @@ export default function PrenotaPage() {
             </div>
             <div className="row mt">
               <button className="btn alt" onClick={() => setStep(2)}>← Indietro</button>
-              <button className="btn" disabled={busy || !dati.firstName || !dati.email || !dati.consensoPrivacy || (servizio._id === 'generico' && !dati.note.trim())} onClick={prenota}>
+              <button className="btn" disabled={busy || !dati.firstName || dati.phone.replace(/\D/g, '').length < 6 || !dati.consensoPrivacy || (servizio._id === 'generico' && !dati.note.trim())} onClick={prenota}>
                 {busy ? 'Registrazione…' : 'Conferma prenotazione'}
               </button>
             </div>

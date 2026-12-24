@@ -96,8 +96,9 @@ router.get('/slots', async (req, res) => {
 // Se non è scelto l'operatore, assegna il primo libero del reparto.
 router.post('/prenota', async (req, res) => {
   const { serviceId, data, ora, operatorId, firstName, lastName, email, phone, note, consensoPrivacy } = req.body || {};
-  if (!serviceId || (serviceId !== 'generico' && !mongoose.isValidObjectId(serviceId)) || !data || !ora || !firstName || !email) {
-    return res.status(400).json({ message: 'Servizio, data, ora, nome ed email obbligatori' });
+  const telDigits = String(phone || '').replace(/\D/g, '');
+  if (!serviceId || (serviceId !== 'generico' && !mongoose.isValidObjectId(serviceId)) || !data || !ora || !firstName || telDigits.length < 6) {
+    return res.status(400).json({ message: 'Servizio, data, ora, nome e numero di telefono obbligatori' });
   }
   if (!consensoPrivacy) return res.status(400).json({ message: 'Serve il consenso privacy per prenotare' });
   const service = serviceId === 'generico' ? await generico() : await Service.findById(serviceId);
@@ -125,15 +126,22 @@ router.post('/prenota', async (req, res) => {
     if (!operatore) return res.status(409).json({ message: 'La fascia è appena stata occupata: scegline un\'altra' });
   }
 
-  const mail = String(email).toLowerCase().trim();
-  let client = await Client.findOne({ email: mail });
+  const mail = String(email || '').toLowerCase().trim();
+  // Cliente abbinato per TELEFONO (cifre finali: tollera +39/spazi) — la mail,
+  // se data, è un abbinamento secondario.
+  const telCore = telDigits.length > 10 ? telDigits.slice(-10) : telDigits;
+  const telRe = new RegExp(telCore.split('').join('\\D*') + '$');
+  const cerca: any[] = [{ phone: telRe }];
+  if (mail) cerca.push({ email: mail });
+  let client = await Client.findOne({ $or: cerca });
   if (!client) {
     client = await Client.create({
-      firstName, lastName: lastName || '', email: mail, phone: phone || '',
+      firstName, lastName: lastName || '', email: mail, phone: String(phone).trim(),
       consensoPrivacy: true, consensoPrivacyIl: new Date(),
     });
   } else {
-    if (phone && !client.phone) client.phone = phone;
+    if (!client.phone) client.phone = String(phone).trim();
+    if (mail && !client.email) client.email = mail;
     if (!client.consensoPrivacy) { client.consensoPrivacy = true; client.consensoPrivacyIl = new Date(); }
     await client.save();
   }
@@ -152,7 +160,8 @@ router.post('/prenota', async (req, res) => {
   const base = process.env.PUBLIC_SITE_URL || 'http://localhost:5173';
   const linkCartella = `${base}/cartella?t=${client.accessToken}`;
   const nomeCliente = `${client.firstName} ${client.lastName}`.trim();
-  mailPrenCliente({
+  // Mail di conferma solo se la cliente ha lasciato l'email (facoltativa)
+  if (mail) mailPrenCliente({
     to: mail, nome: client.firstName, servizio: service.nome, operatore: operatore.nome,
     data: inizio, fine, prezzoCent: app.prezzo, linkCartella,
   });
@@ -160,7 +169,7 @@ router.post('/prenota', async (req, res) => {
     cliente: nomeCliente, email: mail, telefono: client.phone || phone || '',
     servizio: service.nome, operatore: operatore.nome, data: inizio, fine,
   });
-  // Conferma WhatsApp: affianca la mail e copre chi non la controlla
+  // Conferma WhatsApp: canale principale (il telefono è obbligatorio)
   waConfermaPrenotazione(client, app, service.nome, operatore.nome);
   res.status(201).json({
     prenotazione: {
@@ -173,9 +182,9 @@ router.post('/prenota', async (req, res) => {
       stato: app.stato,
     },
     linkCartella,
-    messaggio: client.phone
-      ? 'Prenotazione registrata. Conferma e promemoria via email e WhatsApp.'
-      : 'Prenotazione registrata. Ti invieremo conferma e promemoria via email.',
+    messaggio: mail
+      ? 'Prenotazione registrata. Conferma e promemoria via WhatsApp ed email.'
+      : 'Prenotazione registrata. Ti arrivano conferma e promemoria su WhatsApp.',
   });
 });
 
