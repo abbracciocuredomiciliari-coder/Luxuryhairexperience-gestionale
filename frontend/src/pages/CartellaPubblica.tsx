@@ -20,7 +20,7 @@ export default function CartellaPubblica() {
   const focusId = params.get('a') || '';
   const [data, setData] = useState<any | null>(null);
   const [err, setErr] = useState('');
-  const [accessoEmail, setAccessoEmail] = useState('');
+  const [accessoTel, setAccessoTel] = useState('');
   const [accessoMsg, setAccessoMsg] = useState('');
   const [ritardoPer, setRitardoPer] = useState<string>('');   // id appuntamento in scelta ritardo
   const [esitoAz, setEsitoAz] = useState('');
@@ -35,7 +35,7 @@ export default function CartellaPubblica() {
   const richiediAccesso = async () => {
     setAccessoMsg('');
     try {
-      const res = await api.post('/public/accesso-cartella', { email: accessoEmail });
+      const res = await api.post('/public/accesso-cartella', { phone: accessoTel });
       setAccessoMsg(res.data.message);
     } catch { setAccessoMsg('Servizio momentaneamente non disponibile.'); }
   };
@@ -91,12 +91,12 @@ export default function CartellaPubblica() {
           <div className="mPanel">
             {err && <div className="err mb">{err}</div>}
             <h3>La mia cartella</h3>
-            <p className="small">Accedi con l'email usata per prenotare o ordinare: ti inviamo un link personale che apre direttamente questa pagina (appuntamenti, ordini, annullamenti). Il link non va incollato da nessuna parte — basta cliccarlo.</p>
+            <p className="small">Accedi con il numero di telefono usato per prenotare o ordinare: ti arriva su WhatsApp un link personale che apre direttamente questa pagina (appuntamenti, ordini, annullamenti). Il link non va incollato da nessuna parte — basta cliccarlo.</p>
             <div className="row mt">
-              <input type="email" placeholder="la-tua@email.it" value={accessoEmail}
-                onChange={e => setAccessoEmail(e.target.value)}
+              <input type="tel" placeholder="333 123 4567" value={accessoTel}
+                onChange={e => setAccessoTel(e.target.value)}
                 style={{ border: '1px solid var(--line)', borderRadius: 7, padding: '10px 12px', flex: 1, minWidth: 220 }} />
-              <button className="btn" onClick={richiediAccesso} disabled={!accessoEmail}>Inviami il link di accesso</button>
+              <button className="btn" onClick={richiediAccesso} disabled={accessoTel.replace(/\D/g, '').length < 6}>Inviami il link su WhatsApp</button>
             </div>
             {accessoMsg && <p className="small mt">{accessoMsg}</p>}
           </div>

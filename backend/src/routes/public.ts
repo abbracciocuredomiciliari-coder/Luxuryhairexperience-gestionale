@@ -10,7 +10,7 @@ import Order from '../models/Order';
 import SiteMedia from '../models/SiteMedia';
 import { slotOperatore, operatoriReparto, operatoreOccupato } from '../utils/agenda';
 import { mailPrenCliente, mailPrenSalone, mailOrdCliente, mailOrdSalone, mailLinkCartella } from '../utils/mailer';
-import { waConfermaPrenotazione } from '../services/whatsapp';
+import { waConfermaPrenotazione, waInvia } from '../services/whatsapp';
 
 const router = Router();
 
@@ -389,21 +389,37 @@ router.get('/shop/ordine/:numero', async (req, res) => {
   });
 });
 
-// POST /api/public/accesso-cartella — richiesta link per email (SMTP da collegare)
+// POST /api/public/accesso-cartella — link cartella su WhatsApp (numero) o via
+// email se il sito manda la mail. Risposta sempre generica: niente enumerazione.
 router.post('/accesso-cartella', async (req, res) => {
+  const msgOk = { message: 'Se i dati corrispondono a una cartella, ti arriva il link di accesso su WhatsApp.' };
+  const telDigits = String(req.body?.phone || '').replace(/\D/g, '');
   const mail = String(req.body?.email || '').toLowerCase().trim();
-  if (!mail) return res.status(400).json({ message: 'Inserisci la tua email' });
-  const client = await Client.findOne({ email: mail });
-  if (!client) return res.json({ message: 'Se l\'email corrisponde a una cartella, riceverai il link di accesso.' });
-  client.accessToken = crypto.randomBytes(24).toString('hex');
-  client.accessTokenScade = new Date(Date.now() + 30 * 24 * 3600 * 1000);
-  await client.save();
+  if (telDigits.length < 6 && !mail) return res.status(400).json({ message: 'Inserisci il tuo numero di telefono' });
+
+  let client: any = null;
+  if (telDigits.length >= 6) {
+    const telCore = telDigits.length > 10 ? telDigits.slice(-10) : telDigits;
+    const telRe = new RegExp(telCore.split('').join('\\D*') + '$');
+    client = await Client.findOne({ phone: telRe });
+  }
+  if (!client && mail) client = await Client.findOne({ email: mail });
+  if (!client) return res.json(msgOk);
+
+  if (!client.accessToken || !client.accessTokenScade || client.accessTokenScade < new Date()) {
+    client.accessToken = crypto.randomBytes(24).toString('hex');
+    client.accessTokenScade = new Date(Date.now() + 30 * 24 * 3600 * 1000);
+    await client.save();
+  }
   const base = process.env.PUBLIC_SITE_URL || 'http://localhost:5173';
   const link = `${base}/cartella?t=${client.accessToken}`;
-  mailLinkCartella(mail, client.firstName, link);
-  res.json({
-    message: 'Se l\'email corrisponde a una cartella, riceverai il link di accesso.',
-  });
+  if (client.phone) {
+    waInvia(client.phone,
+      `Ciao ${client.firstName}! 📋 Ecco il link alla tua cartella personale di *Luxury Hair Experience*:\n\n${link}\n\nDa lì vedi appuntamenti, buoni e card — e puoi annullare una prenotazione.`)
+      .catch(() => {});
+  }
+  if (mail && client.email) mailLinkCartella(mail, client.firstName, link);
+  res.json(msgOk);
 });
 
 export default router;

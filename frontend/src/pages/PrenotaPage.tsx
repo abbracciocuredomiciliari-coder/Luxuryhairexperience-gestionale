@@ -20,8 +20,8 @@ export default function PrenotaPage() {
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
 
-  // Accesso cartella via email
-  const [accessoEmail, setAccessoEmail] = useState('');
+  // Accesso cartella via numero (link su WhatsApp)
+  const [accessoTel, setAccessoTel] = useState('');
   const [accessoMsg, setAccessoMsg] = useState('');
   const [grp, setGrp] = useState('');
 
@@ -76,7 +76,7 @@ export default function PrenotaPage() {
   const richiediAccesso = async () => {
     setAccessoMsg('');
     try {
-      const res = await api.post('/public/accesso-cartella', { email: accessoEmail });
+      const res = await api.post('/public/accesso-cartella', { phone: accessoTel });
       setAccessoMsg(res.data.message);
     } catch { setAccessoMsg('Servizio momentaneamente non disponibile.'); }
   };
@@ -211,11 +211,11 @@ export default function PrenotaPage() {
         )}
 
         <div className="mPanel">
-          <h3>Hai già una cartella? Entra con la tua email</h3>
+          <h3>Hai già una cartella? Entra col tuo numero</h3>
           <div className="row">
-            <input type="email" placeholder="la-tua@email.it" value={accessoEmail} onChange={e => setAccessoEmail(e.target.value)}
+            <input type="tel" placeholder="333 123 4567" value={accessoTel} onChange={e => setAccessoTel(e.target.value)}
               style={{ border: '1px solid var(--line)', borderRadius: 7, padding: '10px 12px', flex: 1, minWidth: 220 }} />
-            <button className="btn" onClick={richiediAccesso} disabled={!accessoEmail}>Inviami il link di accesso</button>
+            <button className="btn" onClick={richiediAccesso} disabled={accessoTel.replace(/\D/g, '').length < 6}>Inviami il link su WhatsApp</button>
           </div>
           {accessoMsg && <p className="small mt">{accessoMsg}</p>}
         </div>
