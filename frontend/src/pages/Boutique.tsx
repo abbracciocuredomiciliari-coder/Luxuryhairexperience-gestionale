@@ -2,12 +2,11 @@ import { useEffect, useState } from 'react';
 // @ts-ignore — jsbarcode non ha tipi bundled
 import JsBarcode from 'jsbarcode';
 import api from '../api';
-import { usePasskey } from '../context/Passkey';
+import { getOp, canPerm } from '../components/OpPinScreen';
 
 const euro = (c: number) => `€ ${(c / 100).toFixed(2)}`;
 
 export default function Boutique() {
-  const { elev, chiedi } = usePasskey();
   const [prodotti, setProdotti] = useState<any[]>([]);
   const [form, setForm] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
@@ -40,6 +39,14 @@ export default function Boutique() {
 
   const vuoto = { nome: '', categoria: '', descrizione: '', codiceBarra: '', prezzo: '', prezzoAcq: '', giacenza: '0', giacenzaMinima: '0', vendibileOnline: false };
 
+  // Scritture: niente passkey — decide il permesso 'magazzino'. Un operatore
+  // identificato senza la spunta viene bloccato qui (il backend nega comunque).
+  const protetta = (cb: () => void) => {
+    const op = getOp();
+    if (op && !canPerm(op, 'magazzino')) return setErr(`${op.nome} non è abilitato al magazzino — serve la spunta in Operatori`);
+    cb();
+  };
+
   // Ricarico standard: costo +110% sull'imponibile + IVA 22% → costo × 2,562 → cifra ,90
   const prezzoSuggerito = (acq: string) => {
     const c = Math.round(parseFloat(acq) * 100);
@@ -47,9 +54,10 @@ export default function Boutique() {
   };
   const setAcq = (v: string) => setNuovo(n => ({ ...n, prezzoAcq: v, prezzo: prezzoSuggerito(v) || n.prezzo }));
 
-  const apriNuovo = (prefill?: any) => { setEditId(null); setNuovo({ ...vuoto, ...prefill }); setFoto(null); setTogliFoto(false); setForm(true); };
+  const apriNuovo = (prefill?: any) => { setEditId(null); setNuovo({ ...vuoto, ...prefill }); setFoto(null); setTogliFoto(false); setErr(''); setForm(true); };
 
   const apriModifica = (p: any) => {
+    setErr('');
     setEditId(p._id);
     setNuovo({
       nome: p.nome, categoria: p.categoria || '', descrizione: p.descrizione || '',
@@ -70,8 +78,8 @@ export default function Boutique() {
     try {
       const { data: p } = await api.get(`/products/barcode/${code}`);
       if (scanMode === 'carico') {
-        // Il carico è una scrittura: serve la passkey — chiedi() la apre se bloccata
-        chiedi(async () => {
+        // Il carico è una scrittura: serve il permesso 'magazzino' sull'operatore
+        protetta(async () => {
           try {
             await api.post(`/products/${p._id}/rettifica`, { delta: 1, nota: `carico barcode ${code}` });
             setScanMsg(`+1 ${p.nome} → giacenza ${p.giacenza + 1}`);
@@ -278,7 +286,7 @@ export default function Boutique() {
               <option value="">— scegli l'articolo a cui appartiene —</option>
               {prodotti.map(p => <option key={p._id} value={p._id}>{p.nome} ({p.codiceBarra || 'senza codice'})</option>)}
             </select>
-            <button className="btn sm" onClick={() => chiedi(associa)} disabled={!associaId}>Associa codice</button>
+            <button className="btn sm" onClick={() => protetta(associa)} disabled={!associaId}>Associa codice</button>
             <button className="btn alt sm" onClick={() => { apriNuovo({ codiceBarra: sconosciuto }); setSconosciuto(''); setScan(''); }}>Crea nuovo articolo</button>
             <button className="linkbtn" onClick={() => setSconosciuto('')}>✕</button>
           </div>
@@ -332,8 +340,9 @@ export default function Boutique() {
               <label className="checkrow"><input type="checkbox" checked={nuovo.vendibileOnline} onChange={e => setNuovo({ ...nuovo, vendibileOnline: e.target.checked })} /> Vendibile online nello shop</label>
             </div>
           </div>
+          {err && <div className="err mb">{err}</div>}
           <div className="row">
-            <button className="btn" onClick={() => chiedi(salva)} disabled={!nuovo.nome || !nuovo.prezzo}>{elev ? (editId ? 'Salva modifiche' : 'Salva articolo') : '🔒 Salva'}</button>
+            <button className="btn" onClick={() => protetta(salva)} disabled={!nuovo.nome || !nuovo.prezzo}>{editId ? 'Salva modifiche' : 'Salva articolo'}</button>
             <button className="btn alt" onClick={stampaDalForm} disabled={!nuovo.codiceBarra} title="Stampa subito l'etichetta con i dati di questo modulo">🏷 Stampa etichetta</button>
           </div>
         </div>
@@ -349,7 +358,7 @@ export default function Boutique() {
             <span className="muted">oppure</span>
             <input type="number" style={{ width: 110 }} placeholder="giacenza reale" value={giacReale}
               onChange={e => { setGiacReale(e.target.value); setDelta(String(Number(e.target.value || 0) - rett.giacenza)); }} />
-            <button className="btn sm" onClick={() => chiedi(rettifica)} disabled={!delta || Number(delta) === 0}>Applica ({rett.giacenza} → {rett.giacenza + Number(delta || 0)})</button>
+            <button className="btn sm" onClick={() => protetta(rettifica)} disabled={!delta || Number(delta) === 0}>Applica ({rett.giacenza} → {rett.giacenza + Number(delta || 0)})</button>
           </div>
           <p className="muted small">Inventario: conta i pezzi reali e scrivili in "giacenza reale" — la differenza si calcola da sola.</p>
         </div>
@@ -366,15 +375,15 @@ export default function Boutique() {
               <td className={`r ${p.prezzoAcquistoCent && p.prezzoCent - p.prezzoAcquistoCent < 0 ? 'neg' : ''}`}>{p.prezzoAcquistoCent ? euro(p.prezzoCent - p.prezzoAcquistoCent) : '—'}</td>
               <td className={`r ${p.giacenzaMinima > 0 && p.giacenza <= p.giacenzaMinima ? 'neg' : ''}`}>{p.giacenza}</td>
               <td className="r">{p.giacenzaMinima || '—'}</td>
-              <td><button className="linkbtn" onClick={() => chiedi(() => toggleOnline(p))}>{p.vendibileOnline ? <span className="tag">online</span> : 'off'}</button></td>
+              <td><button className="linkbtn" onClick={() => protetta(() => toggleOnline(p))}>{p.vendibileOnline ? <span className="tag">online</span> : 'off'}</button></td>
               <td>{p.giacenzaMinima > 0 && p.giacenza <= p.giacenzaMinima ? <span className="tag wait">sotto scorta</span>
                 : p.attivo ? <span className="tag">attivo</span> : <span className="tag off">disattivo</span>}</td>
               <td className="r nowrap">
                 <button className="linkbtn" onClick={() => stampaEtichetta(p)} title="Stampa etichetta con barcode e prezzo">🏷</button>
                 <button className="linkbtn" onClick={() => apriModifica(p)}>modifica</button>
                 <button className="linkbtn" onClick={() => { setRett(p); setDelta(''); setGiacReale(''); }}>rettifica</button>
-                <button className="linkbtn" onClick={() => chiedi(() => toggleAttivo(p))}>{p.attivo ? 'disattiva' : 'attiva'}</button>
-                <button className="linkbtn" onClick={() => chiedi(() => elimina(p))}>elimina</button>
+                <button className="linkbtn" onClick={() => protetta(() => toggleAttivo(p))}>{p.attivo ? 'disattiva' : 'attiva'}</button>
+                <button className="linkbtn" onClick={() => protetta(() => elimina(p))}>elimina</button>
               </td>
             </tr>
           ))}

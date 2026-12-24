@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 // @ts-ignore — jsbarcode non ha tipi bundled
 import JsBarcode from 'jsbarcode';
 import api from '../api';
-import { usePasskey } from '../context/Passkey';
+import { getOp, canPerm } from '../components/OpPinScreen';
 
 const euro = (c: number) => `€ ${(c / 100).toFixed(2)}`;
 
@@ -10,7 +10,6 @@ const euro = (c: number) => `€ ${(c / 100).toFixed(2)}`;
 // Carico con pistola barcode o a mano; scarico quando il prodotto viene usato
 // in salone (stesso endpoint /uso della cassa touch). Sotto scorta → ordine.
 export default function Magazzino() {
-  const { elev, chiedi } = usePasskey();
   const [prodotti, setProdotti] = useState<any[]>([]);
   const [fornitori, setFornitori] = useState<any[]>([]);
   const [form, setForm] = useState(false);
@@ -36,8 +35,18 @@ export default function Magazzino() {
   }, []);
 
   const vuoto = { nome: '', categoria: '', codice: '', codiceBarra: '', fornitore: '', prezzoAcq: '', giacenza: '0', giacenzaMinima: '0', note: '' };
-  const apriNuovo = (prefill?: any) => { setEditId(null); setNuovo({ ...vuoto, ...prefill }); setForm(true); };
+
+  // Scritture: niente passkey — decide il permesso 'magazzino'. Un operatore
+  // identificato senza la spunta viene bloccato qui (il backend nega comunque).
+  const protetta = (cb: () => void) => {
+    const op = getOp();
+    if (op && !canPerm(op, 'magazzino')) return setErr(`${op.nome} non è abilitato al magazzino — serve la spunta in Operatori`);
+    cb();
+  };
+
+  const apriNuovo = (prefill?: any) => { setEditId(null); setNuovo({ ...vuoto, ...prefill }); setErr(''); setForm(true); };
   const apriModifica = (p: any) => {
+    setErr('');
     setEditId(p._id);
     setNuovo({
       nome: p.nome, categoria: p.categoria || '', codice: p.codice || '', codiceBarra: p.codiceBarra || '',
@@ -50,7 +59,7 @@ export default function Magazzino() {
   const nomeFornitore = (p: any) => fornitori.find(f => String(f._id) === String(p.fornitore))?.nome || '';
 
   // Lettore barcode: invia il codice con Invio. Modalità:
-  // carico → +1 giacenza (passkey) · scarico → −1 giacenza (uso in salone)
+  // carico → +1 giacenza (permesso magazzino) · scarico → −1 (uso in salone)
   // cerca → evidenzia e apre modifica. Codice scritto a mano: stessa cosa.
   const scansione = async () => {
     const code = scan.trim();
@@ -63,7 +72,7 @@ export default function Magazzino() {
         setScan(''); return;
       }
       if (scanMode === 'carico') {
-        chiedi(async () => {
+        protetta(async () => {
           try {
             const { data: agg } = await api.post(`/products/${p._id}/rettifica`, { delta: 1, nota: `carico barcode ${code}` });
             setScanMsg(`📦 +1 ${p.nome} → giacenza ${agg.giacenza}`);
@@ -252,7 +261,7 @@ export default function Magazzino() {
               <option value="">— scegli il prodotto a cui appartiene —</option>
               {prodotti.map(p => <option key={p._id} value={p._id}>{p.nome} ({p.codiceBarra || p.codice || 'senza codice'})</option>)}
             </select>
-            <button className="btn sm" onClick={() => chiedi(associa)} disabled={!associaId}>Associa codice</button>
+            <button className="btn sm" onClick={() => protetta(associa)} disabled={!associaId}>Associa codice</button>
             <button className="btn alt sm" onClick={() => { apriNuovo({ codiceBarra: sconosciuto }); setSconosciuto(''); setScan(''); }}>Crea nuovo prodotto</button>
             <button className="linkbtn" onClick={() => setSconosciuto('')}>✕</button>
           </div>
@@ -306,8 +315,9 @@ export default function Magazzino() {
             <div className="field"><span>Scorta minima (sotto → va in ordine)</span><input type="number" value={nuovo.giacenzaMinima} onChange={e => setNuovo({ ...nuovo, giacenzaMinima: e.target.value })} /></div>
             <div className="field wide"><span>Note</span><input value={nuovo.note} onChange={e => setNuovo({ ...nuovo, note: e.target.value })} /></div>
           </div>
+          {err && <div className="err mb">{err}</div>}
           <div className="row">
-            <button className="btn" onClick={() => chiedi(salva)} disabled={!nuovo.nome}>{elev ? (editId ? 'Salva modifiche' : 'Salva prodotto') : '🔒 Salva'}</button>
+            <button className="btn" onClick={() => protetta(salva)} disabled={!nuovo.nome}>{editId ? 'Salva modifiche' : 'Salva prodotto'}</button>
           </div>
         </div>
         </div>
@@ -322,7 +332,7 @@ export default function Magazzino() {
             <span className="muted">oppure</span>
             <input type="number" style={{ width: 110 }} placeholder="giacenza reale" value={giacReale}
               onChange={e => { setGiacReale(e.target.value); setDelta(String(Number(e.target.value || 0) - rett.giacenza)); }} />
-            <button className="btn sm" onClick={() => chiedi(rettifica)} disabled={!delta || Number(delta) === 0}>Applica ({rett.giacenza} → {rett.giacenza + Number(delta || 0)})</button>
+            <button className="btn sm" onClick={() => protetta(rettifica)} disabled={!delta || Number(delta) === 0}>Applica ({rett.giacenza} → {rett.giacenza + Number(delta || 0)})</button>
           </div>
           <p className="muted small">Inventario: conta i pezzi reali e scrivili in "giacenza reale" — la differenza si calcola da sola.</p>
         </div>
@@ -346,8 +356,8 @@ export default function Magazzino() {
                 <button className="linkbtn" onClick={() => stampaEtichetta(p)} title="Stampa etichetta con barcode">🏷</button>
                 <button className="linkbtn" onClick={() => apriModifica(p)}>modifica</button>
                 <button className="linkbtn" onClick={() => { setRett(p); setDelta(''); setGiacReale(''); }}>rettifica</button>
-                <button className="linkbtn" onClick={() => chiedi(() => toggleAttivo(p))}>{p.attivo ? 'disattiva' : 'attiva'}</button>
-                <button className="linkbtn" onClick={() => chiedi(() => elimina(p))}>elimina</button>
+                <button className="linkbtn" onClick={() => protetta(() => toggleAttivo(p))}>{p.attivo ? 'disattiva' : 'attiva'}</button>
+                <button className="linkbtn" onClick={() => protetta(() => elimina(p))}>elimina</button>
               </td>
             </tr>
           ))}
