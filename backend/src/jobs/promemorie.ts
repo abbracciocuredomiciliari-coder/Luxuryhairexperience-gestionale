@@ -53,7 +53,11 @@ export async function giroPromemorie(): Promise<{ visti: number; inviati: number
       console.log(`[promemorie] → ${client.firstName} ${client.lastName} (${servizio} ${oraIt(new Date(a.data))})`);
     } catch (e: any) {
       console.error(`[promemorie] invio fallito a ${client.phone}:`, e.message);
-      // non marchio: ritenta al giro dopo finché l'appuntamento è futuro
+      // numero non su WhatsApp → marchio e non riprovo; altri errori → riprova
+      if (String(e.message || '').includes('non registrato')) {
+        await Appointment.updateOne({ _id: a._id }, { promemoriaInviato: true });
+        saltati++;
+      }
     }
   }
   return { visti: lista.length, inviati, saltati };

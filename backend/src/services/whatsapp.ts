@@ -120,11 +120,17 @@ export async function avviaWhatsApp() {
 }
 
 // Invio testo. Lancia errore se non collegato o numero non valido.
+// WhatsApp ha migrato gli account a indirizzo LID: l'invio al jid telefono
+// (@s.whatsapp.net) viene rifiutato con bad-request → risolvo prima il LID.
 export async function waInvia(telefono: string, testo: string): Promise<void> {
   if (!waAttivo()) throw new Error('WhatsApp non collegato (stato: ' + stato + ')');
   const jid = waJid(telefono);
   if (!jid) throw new Error('Numero non valido: ' + telefono);
-  await sock.sendMessage(jid, { text: testo });
+  let dest = jid;
+  const [chk] = await sock.onWhatsApp(jid).catch(() => [null]);
+  if (chk && chk.exists === false) throw new Error('Numero non registrato su WhatsApp');
+  if (chk?.lid) dest = chk.lid;
+  await sock.sendMessage(dest, { text: testo });
 }
 
 export async function waQrPng(): Promise<string> {
