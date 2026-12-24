@@ -12,12 +12,12 @@ router.get('/stato', async (_req, res) => {
   res.json({ ...waStato(), qrPng: await waQrPng() });
 });
 
-// POST /api/whatsapp/test — messaggio di prova a un numero
+// POST /api/whatsapp/test — messaggio di prova a un numero (testo opzionale)
 router.post('/test', async (req, res) => {
-  const { numero } = req.body || {};
+  const { numero, testo } = req.body || {};
   if (!waJid(numero)) return res.status(400).json({ message: 'Numero non valido' });
   try {
-    await waInvia(numero, '✂️ Luxury Hair Experience — test del ponte WhatsApp. I promemoria appuntamento sono attivi.');
+    await waInvia(numero, testo || '✂️ Luxury Hair Experience — test del ponte WhatsApp. I promemoria appuntamento sono attivi.');
     res.json({ message: 'Messaggio di test inviato' });
   } catch (e: any) {
     res.status(502).json({ message: e.message || 'Invio fallito' });
