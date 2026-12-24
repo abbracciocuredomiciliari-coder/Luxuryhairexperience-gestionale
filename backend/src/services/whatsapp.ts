@@ -40,22 +40,27 @@ export const waJid = (tel: string): string | null => {
 };
 
 async function connetti() {
+  console.log('[whatsapp] connessione…');
   const B = await importEsm('@whiskeysockets/baileys');
   const { state, saveCreds } = await B.useMultiFileAuthState(AUTH_DIR);
   let version;
   try {
-    ({ version } = await B.fetchLatestBaileysVersion());
+    // fetch della versione WA Web: se pende (rete VPS) si va avanti col fallback
+    ({ version } = await Promise.race([
+      B.fetchLatestBaileysVersion(),
+      new Promise((_, rj) => setTimeout(() => rj(new Error('timeout')), 8000)),
+    ]) as any);
   } catch {
     version = [2, 3000, 1027934701]; // fallback noto — il fetch può fallire offline
   }
   const P = await importEsm('pino');
   const logger = P.default({ level: 'warn' });
+  console.log('[whatsapp] socket su versione', version.join('.'));
 
   sock = B.makeWASocket({
     version,
     logger,
     auth: state,
-    browser: ['Luxury Gestionale', 'Chrome', '1.0'],
     emitOwnEvents: false,
     markOnlineOnConnect: false,
   });
@@ -71,6 +76,8 @@ async function connetti() {
     if (connection === 'close') {
       sock = null;
       const code = lastDisconnect?.error?.output?.statusCode;
+      const motivo = lastDisconnect?.error?.message || lastDisconnect?.error?.data?.reason || '';
+      console.log(`[whatsapp] close: codice=${code} ${motivo}`);
       const loggedOut = code === B.DisconnectReason.loggedOut || code === 401;
       if (loggedOut) {
         stato = 'scollegato'; qrCorrente = '';
