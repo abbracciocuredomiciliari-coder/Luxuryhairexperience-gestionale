@@ -23,6 +23,8 @@ let qrCorrente = '';
 let sock: any = null;
 let tentativo = 0;
 let timerRiconn: ReturnType<typeof setTimeout> | null = null;
+let generazione = 0;        // i socket morti non devono emettere eventi
+let connettendo = false;    // una connessione alla volta (altrimenti 440 conflict)
 
 // Il backend è CommonJS mentre Baileys è ESM-only: import dinamico via Function.
 const importEsm = (m: string): Promise<any> => (new Function('m', 'return import(m)'))(m);
@@ -35,61 +37,75 @@ export const waAttivo = () => stato === 'online' && !!sock;
 export const waJid = (tel: string): string | null => {
   let n = String(tel || '').replace(/\D/g, '');
   if (n.startsWith('00')) n = n.slice(2);
-  if (!n.startsWith('39') && n.startsWith('3')) n = '39' + n;
+  // Nazionale italiana: ≤10 cifre che iniziano per 3 — il prefisso +39 va AGGIUNTO
+  // anche quando il numero stesso inizia per 39 (es. 393 315 2715).
+  if (n.length <= 10 && n.startsWith('3')) n = '39' + n;
   return n.length >= 11 && n.length <= 13 ? `${n}@s.whatsapp.net` : null;
 };
 
 async function connetti() {
-  console.log('[whatsapp] connessione…');
-  const B = await importEsm('@whiskeysockets/baileys');
-  const { state, saveCreds } = await B.useMultiFileAuthState(AUTH_DIR);
-  let version;
+  if (connettendo) return;
+  connettendo = true;
+  const mia = ++generazione;
   try {
-    // fetch della versione WA Web: se pende (rete VPS) si va avanti col fallback
-    ({ version } = await Promise.race([
-      B.fetchLatestBaileysVersion(),
-      new Promise((_, rj) => setTimeout(() => rj(new Error('timeout')), 8000)),
-    ]) as any);
-  } catch {
-    version = [2, 3000, 1027934701]; // fallback noto — il fetch può fallire offline
-  }
-  const P = await importEsm('pino');
-  const logger = P.default({ level: 'warn' });
-  console.log('[whatsapp] socket su versione', version.join('.'));
-
-  sock = B.makeWASocket({
-    version,
-    logger,
-    auth: state,
-    emitOwnEvents: false,
-    markOnlineOnConnect: false,
-  });
-
-  sock.ev.on('creds.update', saveCreds);
-  sock.ev.on('connection.update', (u: any) => {
-    const { connection, lastDisconnect, qr } = u || {};
-    if (qr) { qrCorrente = qr; stato = 'attesa_qr'; }
-    if (connection === 'open') {
-      stato = 'online'; qrCorrente = ''; tentativo = 0;
-      console.log('[whatsapp] numero del salone collegato — promemorie attivi');
+    console.log('[whatsapp] connessione…');
+    const B = await importEsm('@whiskeysockets/baileys');
+    const { state, saveCreds } = await B.useMultiFileAuthState(AUTH_DIR);
+    let version;
+    try {
+      // fetch della versione WA Web: se pende (rete VPS) si va avanti col fallback
+      ({ version } = await Promise.race([
+        B.fetchLatestBaileysVersion(),
+        new Promise((_, rj) => setTimeout(() => rj(new Error('timeout')), 8000)),
+      ]) as any);
+    } catch {
+      version = [2, 3000, 1027934701]; // fallback noto — il fetch può fallire offline
     }
-    if (connection === 'close') {
-      sock = null;
-      const code = lastDisconnect?.error?.output?.statusCode;
-      const motivo = lastDisconnect?.error?.message || lastDisconnect?.error?.data?.reason || '';
-      console.log(`[whatsapp] close: codice=${code} ${motivo}`);
-      const loggedOut = code === B.DisconnectReason.loggedOut || code === 401;
-      if (loggedOut) {
-        stato = 'scollegato'; qrCorrente = '';
-        console.log('[whatsapp] sessione revocata — serve nuova scansione QR (pagina WhatsApp)');
-        return; // niente riconnessione: va ri-accoppiato
+    const P = await importEsm('pino');
+    const logger = P.default({ level: 'warn' });
+    console.log('[whatsapp] socket su versione', version.join('.'));
+
+    const s = B.makeWASocket({
+      version,
+      logger,
+      auth: state,
+      emitOwnEvents: false,
+      markOnlineOnConnect: false,
+      connectTimeoutMs: 60000,
+      defaultQueryTimeoutMs: 60000,
+    });
+    if (mia !== generazione) { try { s.end?.(); } catch { /* morto prima di nascere */ } return; }
+    sock = s;
+
+    s.ev.on('creds.update', saveCreds);
+    s.ev.on('connection.update', (u: any) => {
+      if (mia !== generazione || sock !== s) return;  // eventi di un socket già sostituito
+      const { connection, lastDisconnect, qr } = u || {};
+      if (qr) { qrCorrente = qr; stato = 'attesa_qr'; }
+      if (connection === 'open') {
+        stato = 'online'; qrCorrente = ''; tentativo = 0;
+        console.log('[whatsapp] numero del salone collegato — promemorie attivi');
       }
-      stato = 'caduto';
-      const attesa = Math.min(5000 * ++tentativo, 60000);
-      console.log(`[whatsapp] connessione caduta — riprovo tra ${attesa / 1000}s`);
-      timerRiconn = setTimeout(() => connetti().catch(e => console.error('[whatsapp] riconnessione:', e.message)), attesa);
-    }
-  });
+      if (connection === 'close') {
+        sock = null;
+        const code = lastDisconnect?.error?.output?.statusCode;
+        const motivo = lastDisconnect?.error?.message || lastDisconnect?.error?.data?.reason || '';
+        console.log(`[whatsapp] close: codice=${code} ${motivo}`);
+        const loggedOut = code === B.DisconnectReason.loggedOut || code === 401;
+        if (loggedOut) {
+          stato = 'scollegato'; qrCorrente = '';
+          console.log('[whatsapp] sessione revocata — serve nuova scansione QR (pagina WhatsApp)');
+          return; // niente riconnessione: va ri-accoppiato
+        }
+        stato = 'caduto';
+        const attesa = Math.min(5000 * ++tentativo, 60000);
+        console.log(`[whatsapp] connessione caduta — riprovo tra ${attesa / 1000}s`);
+        timerRiconn = setTimeout(() => connetti().catch(e => console.error('[whatsapp] riconnessione:', e.message)), attesa);
+      }
+    });
+  } finally {
+    connettendo = false;
+  }
 }
 
 export async function avviaWhatsApp() {
@@ -117,6 +133,7 @@ export async function waQrPng(): Promise<string> {
 
 // Scollega il numero e ripulisce la sessione → al prossimo avvio serve nuovo QR.
 export async function waDisconnetti(): Promise<void> {
+  generazione++;                       // zittisce gli handler del socket corrente
   try { await sock?.logout(); } catch { /* già giù */ }
   try { sock?.end?.(); } catch { /* noop */ }
   sock = null;
@@ -127,6 +144,7 @@ export async function waDisconnetti(): Promise<void> {
 
 // Forza una riconnessione (dopo scollega → rigenera il QR per nuovo pairing).
 export async function waRiavvia(): Promise<void> {
+  generazione++;
   if (timerRiconn) clearTimeout(timerRiconn);
   try { sock?.end?.(); } catch { /* noop */ }
   sock = null; stato = 'avvio'; qrCorrente = ''; tentativo = 0;
