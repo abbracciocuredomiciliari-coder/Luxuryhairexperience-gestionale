@@ -88,17 +88,22 @@ router.post('/buono', requireAuth, requirePower('vendita'), async (req, res) => 
 router.post('/annullo', requireAuth, requirePower('void'), async (req, res) => {
   const sale = await Sale.findById(req.body?.saleId);
   if (!sale) return res.status(404).json({ message: 'Vendita non trovata' });
-  const docNum = sale.rifFiscale?.numero;
-  if (!docNum || sale.rifFiscale?.stato !== 'emesso')
+  if (sale.rifFiscale?.stato !== 'emesso')
     return res.status(400).json({ message: 'Nessuno scontrino fiscale emesso da annullare' });
-  if (!/^\d+$/.test(String(docNum)))
+  // Numero scontrino: da rifFiscale, o inserito a mano dall'utente (i rif
+  // salvati come 'auto' sono vendite stampate prima del fix di parsing —
+  // l'operatore legge il numero sullo scontrino cartaceo).
+  let docNum = String(sale.rifFiscale?.numero || '').trim();
+  if (!/^\d+$/.test(docNum) && /^\d+$/.test(String(req.body?.docNum || '').trim()))
+    docNum = String(req.body.docNum).trim();
+  if (!/^\d+$/.test(docNum))
     return res.status(400).json({ message: `Numero scontrino "${docNum}" non valido — il VOID va battuto a mano sul tastierino della RT` });
   const zNum = String(req.body?.zNum || sale.rifFiscale?.zNum || '').trim();
   if (!zNum) return res.status(400).json({ message: 'Serve il numero della chiusura Z di quel giorno (lo leggi sullo scontrino o sul rapporto Z)' });
   const iso = sale.rifFiscale?.data || new Date().toISOString().slice(0, 10);
   const docDate = iso.slice(8, 10) + iso.slice(5, 7) + iso.slice(0, 4); // ggmmyyyy
-  if (req.body?.zNum && req.body.zNum !== sale.rifFiscale?.zNum) {
-    sale.rifFiscale = { ...sale.rifFiscale, zNum } as any;
+  if (docNum !== sale.rifFiscale?.numero || (zNum && zNum !== sale.rifFiscale?.zNum)) {
+    sale.rifFiscale = { ...sale.rifFiscale, numero: docNum, zNum } as any;
     await sale.save().catch(() => {});
   }
   const esiste = await PrintJob.findOne({ tipo: 'annullo', 'void.docNum': docNum, 'void.docDate': docDate, stato: { $in: ['coda', 'inviato'] } });

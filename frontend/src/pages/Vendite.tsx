@@ -317,15 +317,20 @@ export default function Vendite() {
   // Serve numero scontrino + numero della chiusura Z di quel giorno
   // (salvato da solo sulle stampe nuove, altrimenti lo chiede).
   const annullaRT = (v: any) => chiedi(async () => {
+    let docNum = String(v.rifFiscale?.numero || '').trim();
+    if (!/^\d+$/.test(docNum)) {
+      docNum = (window.prompt(`Annullamento fiscale — il numero dello scontrino non è registrato.\n\nLeggilo sullo SCONTRINO CARTACEO (riga "DOCUMENTO N." in fondo) e scrivilo qui:`, '') || '').trim();
+      if (!/^\d+$/.test(docNum)) { setErr('Serve il numero dello scontrino — lo leggi in fondo al cartaceo'); return; }
+    }
     let zNum = String(v.rifFiscale?.zNum || '').trim();
     if (!zNum) {
-      zNum = (window.prompt(`Annullamento fiscale scontrino n. ${v.rifFiscale?.numero}.\n\nServe il numero della CHIUSURA Z di quel giorno — lo leggi sullo scontrino stesso (riga "Rif. Z") o sul rapporto Z:`, '') || '').trim();
+      zNum = (window.prompt(`Annullamento fiscale scontrino n. ${docNum}.\n\nServe il numero della CHIUSURA Z di quel giorno — lo leggi in fondo allo scontrino stesso (riga "Z" / "Rif. Z") o sul rapporto Z:`, '') || '').trim();
       if (!zNum) return;
     }
-    if (!window.confirm(`La RT stamperà il VOID dello scontrino n. ${v.rifFiscale?.numero} — annullo TOTALE del documento fiscale.\n\nATTENZIONE: funziona solo se la giornata di quello scontrino NON è ancora stata chiusa (Z). Se era già chiusa, il reso va fatto dal tastierino della RT.\n\nProcedere?`)) return;
+    if (!window.confirm(`La RT stamperà il VOID dello scontrino n. ${docNum} — annullo TOTALE del documento fiscale.\n\nATTENZIONE: funziona solo se la giornata di quello scontrino NON è ancora stata chiusa (Z). Se era già chiusa, il reso va fatto dal tastierino della RT.\n\nProcedere?`)) return;
     try {
-      await api.post('/printer/annullo', { saleId: v._id, zNum });
-      setMsg(`VOID dello scontrino n. ${v.rifFiscale?.numero} in coda — la RT stampa l'annullo fra pochi secondi`);
+      await api.post('/printer/annullo', { saleId: v._id, zNum, docNum });
+      setMsg(`VOID dello scontrino n. ${docNum} in coda — la RT stampa l'annullo fra pochi secondi`);
       ricaricaJobs(); carica();
     } catch (e: any) { setErr(e?.response?.data?.message || 'Errore annullo fiscale'); }
   });

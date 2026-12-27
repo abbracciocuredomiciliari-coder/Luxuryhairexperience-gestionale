@@ -173,7 +173,10 @@ while ($true) {
         try {
           $body = Invoke-Printer $xml "rapporto $cmd"
           $num = ''
-          if ($body -match '(?:zReportNumber|xReportNumber|reportNumber)="(\d+)"') { $num = $Matches[1] }
+          # Epson: contatori come ELEMENTI dentro addInfo (<zRepNumber>/<xRepNumber>)
+          if ($body -match '<zRepNumber>\s*(\d+)\s*</zRepNumber>') { $num = $Matches[1] }
+          elseif ($body -match '<xRepNumber>\s*(\d+)\s*</xRepNumber>') { $num = $Matches[1] }
+          elseif ($body -match '(?:zReportNumber|xReportNumber|reportNumber)="(\d+)"') { $num = $Matches[1] }
           Invoke-RestMethod -Uri "$SERVER/api/printer/$($j._id)/report" -Method Post -Headers $headers `
             -ContentType 'application/json' -Body (@{ ok = $true; numero = $num } | ConvertTo-Json) | Out-Null
           Write-Log "Rapporto $cmd ESEGUITO sulla RT" 'Green'
@@ -234,13 +237,16 @@ while ($true) {
       try {
         $body = Invoke-Printer $xml "stampa scontrino vendita n.$($j.numeroVendita)"
         $num = ''; $zn = ''
-        # Attenzione: zReportNumber e' la CHIUSURA, non il numero scontrino —
-        # prenderlo per errore manda il VOID su un documento sbagliato (esce 0)
-        if ($body -match '(?:fiscalReceiptNumber|receiptNumber)="(\d+)"') { $num = $Matches[1] }
-        if ($body -match 'zReportNumber="(\d+)"') { $zn = $Matches[1] }
+        # Epson FP-81 II RT: i riferimenti tornano come ELEMENTI dentro addInfo
+        # (<fiscalReceiptNumber>nnnn</fiscalReceiptNumber>, <zRepNumber>zz</zRepNumber>).
+        # zRepNumber = chiusura Z del giorno: serve per il VOID, NON e' il doc.
+        if ($body -match '<fiscalReceiptNumber>\s*(\d+)\s*</fiscalReceiptNumber>') { $num = $Matches[1] }
+        elseif ($body -match '(?:fiscalReceiptNumber|receiptNumber)="(\d+)"') { $num = $Matches[1] }
+        if ($body -match '<zRepNumber>\s*(\d+)\s*</zRepNumber>') { $zn = $Matches[1] }
+        elseif ($body -match 'zRep(?:ort)?Number="(\d+)"') { $zn = $Matches[1] }
         Invoke-RestMethod -Uri "$SERVER/api/printer/$($j._id)/report" -Method Post -Headers $headers `
           -ContentType 'application/json' -Body (@{ ok = $true; numero = $num; z = $zn } | ConvertTo-Json) | Out-Null
-        Write-Log "Scontrino vendita n.$($j.numeroVendita) STAMPATO (EUR $('{0:F2}' -f ($j.totaleCent/100)))" 'Green'
+        Write-Log "Scontrino vendita n.$($j.numeroVendita) STAMPATO (EUR $('{0:F2}' -f ($j.totaleCent/100))) doc #$num Z#$zn" 'Green'
       } catch {
         $err = $_.Exception.Message
         try {
