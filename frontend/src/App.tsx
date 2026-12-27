@@ -29,6 +29,7 @@ import PasskeyModal from './components/PasskeyModal';
 import { PasskeyProvider, usePasskey } from './context/Passkey';
 import Sicurezza from './pages/Sicurezza';
 import WhatsApp from './pages/WhatsApp';
+import Movimentazioni from './pages/Movimentazioni';
 import TouchShell from './pages/touch/TouchShell';
 import TouchAppuntamenti from './pages/touch/TouchAppuntamenti';
 import TouchVendite from './pages/touch/TouchVendite';
@@ -58,6 +59,7 @@ const NAV: { sez?: string; to?: string; label?: string; icon?: string; soloAdmin
   { to: '/gestionale/operatori', label: 'Operatori', icon: '✎', soloMaster: true },
   { to: '/gestionale/sicurezza', label: 'Sicurezza', icon: '⛨', soloMaster: true },
   { to: '/gestionale/whatsapp', label: 'WhatsApp', icon: '☎', soloMaster: true },
+  { to: '/gestionale/movimentazioni', label: 'Movimentazioni', icon: '☷', soloMaster: true },
 ];
 
 function Shell({ children }: { children: React.ReactNode }) {
@@ -93,7 +95,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   // Identificato ma senza permesso "gestionale" → solo cassa touchscreen
   if (op && !canPerm(op, 'gestionale')) return <Navigate to="/gestionale/touch" replace />;
   const master = canPerm(op, 'master') || !op; // senza operatore (bootstrap) = titolare
-  if ((loc.pathname === '/gestionale/operatori' || loc.pathname === '/gestionale/sicurezza' || loc.pathname === '/gestionale/whatsapp') && !master)
+  if ((loc.pathname === '/gestionale/operatori' || loc.pathname === '/gestionale/sicurezza' || loc.pathname === '/gestionale/whatsapp' || loc.pathname === '/gestionale/movimentazioni') && !master)
     return <Navigate to="/gestionale" replace />;
   const isAdmin = user.role === 'admin';
   const titolo = NAV.find(n => n.to === loc.pathname)?.label
@@ -187,6 +189,7 @@ export default function App() {
       <Route path="/gestionale/operatori" element={<Shell><Operatori /></Shell>} />
       <Route path="/gestionale/sicurezza" element={<Shell><Sicurezza /></Shell>} />
       <Route path="/gestionale/whatsapp" element={<Shell><WhatsApp /></Shell>} />
+      <Route path="/gestionale/movimentazioni" element={<Shell><Movimentazioni /></Shell>} />
 
       {/* Cassa touchscreen: stessa sessione/passkey, shell senza sidebar.
           L'operatore si identifica col PIN personale assegnato dal titolare. */}

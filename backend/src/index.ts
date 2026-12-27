@@ -29,6 +29,8 @@ import { avviaJobCompleanni } from './jobs/compleanni';
 import { avviaJobPromemorie } from './jobs/promemorie';
 import { avviaWhatsApp } from './services/whatsapp';
 import whatsappRoutes from './routes/whatsapp';
+import movimentazioniRoutes from './routes/movimentazioni';
+import { auditMovimenti } from './middleware/audit';
 
 const app = express();
 const PORT = Number(process.env.PORT || 4100);
@@ -38,6 +40,9 @@ app.use(cors({ origin: origins, credentials: true }));
 app.use(express.json({ limit: '6mb' }));
 
 app.get('/api/health', (_req, res) => res.json({ status: 'ok', service: 'Luxury Gestionale API' }));
+
+// Registro movimentazioni credenziali: traccia ogni chiamata autenticata
+app.use('/api', auditMovimenti);
 
 app.use('/api/auth', authRoutes);
 app.use('/api/services', serviceRoutes);
@@ -62,6 +67,7 @@ app.use('/api/passkey', passkeyRoutes);
 app.use('/api/stats', statsRoutes);
 app.use('/api/cards', cardRoutes);
 app.use('/api/whatsapp', whatsappRoutes);
+app.use('/api/movimentazioni', movimentazioniRoutes);
 app.use('/uploads', express.static(path.join(__dirname, '..', 'uploads')));
 
 connectDB()
